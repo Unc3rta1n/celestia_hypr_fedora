@@ -1,4 +1,4 @@
--- KoolDots animation preset (converted). Animations.sh copies this to lua/animations.lua
+-- KoolDots animation preset (converted). caelestia-menu.sh copies this to lua/animations.lua
 hl.config({ animations = { enabled = true } })
 -- /* ---- 💫 https://github.com/LinuxBeginnings 💫 ---- */  #
 --

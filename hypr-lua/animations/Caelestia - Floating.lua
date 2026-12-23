@@ -1,0 +1,15 @@
+-- Pronounced bounce for new windows, vertical travel for ordinary workspaces.
+hl.config({ animations = { enabled = true } })
+hl.curve("floatIn", { type = "bezier", points = { { 0.2, 1.45 }, { 0.36, 1.05 } } })
+hl.curve("floatMove", { type = "bezier", points = { { 0.19, 0.78 }, { 0.22, 1 } } })
+hl.curve("floatExit", { type = "bezier", points = { { 0.32, 0 }, { 0.68, 0.32 } } })
+
+hl.animation({ leaf = "windowsIn", speed = 4.8, bezier = "floatIn", style = "popin 76%", enabled = true })
+hl.animation({ leaf = "windowsOut", speed = 2.2, bezier = "floatExit", style = "popin 86%", enabled = true })
+hl.animation({ leaf = "windowsMove", speed = 3.3, bezier = "floatMove", enabled = true })
+hl.animation({ leaf = "fade", speed = 2.6, bezier = "floatMove", enabled = true })
+hl.animation({ leaf = "fadeOut", speed = 2.2, bezier = "floatExit", enabled = true })
+hl.animation({ leaf = "border", speed = 3, bezier = "floatMove", enabled = true })
+hl.animation({ leaf = "workspaces", speed = 4.2, bezier = "floatMove", style = "slidefadevert 36%", enabled = true })
+hl.animation({ leaf = "specialWorkspace", speed = 3.8, bezier = "floatMove", style = "slidefade 26%", enabled = true })
+hl.animation({ leaf = "layers", speed = 2, bezier = "floatMove", style = "fade", enabled = true })

@@ -20,7 +20,13 @@ for f in "$HERE"/hypr-lua/UserScripts/*; do
 done
 
 mkdir -p "$H/lua" "$H/scheme"
-cp -a "$HERE"/hypr-lua/lua/. "$H/lua/"
+# Keep the selected profile on redeploy. Copy the default as a regular file.
+for module in "$HERE"/hypr-lua/lua/*; do
+    if [[ ${module##*/} == animations.lua && -e $H/lua/animations.lua ]]; then
+        continue
+    fi
+    cp -aL "$module" "$H/lua/"
+done
 cp -a "$HERE"/hypr-lua/scripts/. "$H/scripts/"
 cp -a "$HERE"/hypr-lua/UserScripts/. "$H/UserScripts/"
 cp -a "$HERE"/hypr-lua/animations/. "$H/animations/"

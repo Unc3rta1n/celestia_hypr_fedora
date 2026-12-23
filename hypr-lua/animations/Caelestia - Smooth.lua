@@ -1,0 +1,16 @@
+-- Gentle rebound on entry only. Keep tiled edges and text steady during rearrangement.
+hl.config({ animations = { enabled = true } })
+hl.curve("smoothOpen", { type = "bezier", points = { { 0.18, 1.12 }, { 0.32, 1.06 } } })
+hl.curve("smoothMove", { type = "bezier", points = { { 0.22, 0.88 }, { 0.24, 1 } } })
+hl.curve("smoothTile", { type = "bezier", points = { { 0.28, 0.17 }, { 0.40, 1 } } })
+hl.curve("smoothOut", { type = "bezier", points = { { 0.35, 0 }, { 0.75, 0.45 } } })
+
+hl.animation({ leaf = "windowsIn", speed = 3.4, bezier = "smoothOpen", style = "popin 92%", enabled = true })
+hl.animation({ leaf = "windowsOut", speed = 1.6, bezier = "smoothOut", style = "popin 96%", enabled = true })
+hl.animation({ leaf = "windowsMove", speed = 1.2, bezier = "smoothTile", enabled = true })
+hl.animation({ leaf = "fade", speed = 1.8, bezier = "smoothMove", enabled = true })
+hl.animation({ leaf = "fadeOut", speed = 1.6, bezier = "smoothOut", enabled = true })
+hl.animation({ leaf = "border", speed = 2, bezier = "smoothMove", enabled = true })
+hl.animation({ leaf = "workspaces", speed = 3.2, bezier = "smoothMove", style = "slidefade 20%", enabled = true })
+hl.animation({ leaf = "specialWorkspace", speed = 2.8, bezier = "smoothMove", style = "slidefadevert 18%", enabled = true })
+hl.animation({ leaf = "layers", speed = 1.6, bezier = "smoothMove", style = "fade", enabled = true })
