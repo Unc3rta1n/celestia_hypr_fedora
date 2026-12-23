@@ -32,6 +32,19 @@ alias jc='journalctl -xeu'
 alias sc='systemctl'
 alias scu='systemctl --user'
 alias winboot='~/.config/hypr/scripts/reboot-windows'   # reboot into Windows once (asks password)
+
+# Toggle the dedicated large Enter keyboard between Enter and Down.
+bigenter() {
+    if [[ ! -f /etc/keyd/large-enter.conf || -f /etc/keyd/default.conf ]]; then
+        print -u2 'keyd для большого Enter ещё не настроен.'
+        return 1
+    fi
+    if systemctl is-active --quiet keyd; then
+        sudo systemctl disable --now keyd && print 'Большой Enter: Enter'
+    else
+        sudo systemctl enable --now keyd && print 'Большой Enter: стрелка вниз'
+    fi
+}
 command -v lazygit >/dev/null && alias lg='lazygit'
 
 # ghostty's TERM is unknown on most remote hosts (backspace/colours break over ssh)

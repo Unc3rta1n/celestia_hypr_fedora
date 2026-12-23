@@ -1,14 +1,19 @@
 {
     "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-    "logo": { "type": "small", "padding": { "right": 2 } },
-    "display": { "separator": "  " },
+    "logo": {
+        "type": "data",
+        "color": { "1": "blue", "2": "cyan", "3": "magenta", "4": "white" },
+        "padding": { "left": 0, "right": 1 },
+        "source": "$1 ·  $4✦$1     $3▄██▄\n$2      ˚  $3██████\n$1  ·  $4▄$1    $3▀██▀$1 ·\n$2    $4▄█▄$1  ·\n$2  ▄$4▄█$2██▄$1   ▄█▄\n$2▄████$1▄████▄$2████▄\n$2▀▀▀▀$1▀▀▀▀▀▀▀▀$2▀▀▀▀"
+    },
+    "display": { "separator": " ", "size": { "ndigits": 1 } },
     "modules": [
-        { "type": "os",       "key": "\uf30a", "keyColor": "blue" },
-        { "type": "wm",       "key": "\uf2d0", "keyColor": "magenta" },
-        { "type": "kernel",   "key": "\uf17c", "keyColor": "cyan" },
-        { "type": "cpu",      "key": "\uf2db", "keyColor": "green", "format": "{name}" },
-        { "type": "gpu",      "key": "\uf26c", "keyColor": "yellow", "format": "{name}", "hideType": "integrated" },
-        { "type": "memory",   "key": "\uf538", "keyColor": "red", "format": "{used} / {total}" },
-        { "type": "uptime",   "key": "\uf017", "keyColor": "blue" }
+        { "type": "title",  "format": " {#blue}  {#1}{user-name}{#}{#magenta}@{#cyan}{host-name}{#}" },
+        { "type": "custom", "format": " {#blue}───────  {#cyan}━━{#blue}━━{#magenta}━━{#red}━━{#yellow}━━{#green}━━{#}" },
+        { "type": "os",     "key": "   OS    ", "keyColor": "blue",    "format": "{name} {version-id}" },
+        { "type": "wm",     "key": "   WM    ", "keyColor": "blue",    "format": "{pretty-name} {version}" },
+        { "type": "shell",  "key": "   Shell ", "keyColor": "cyan",    "format": "{pretty-name} {version}" },
+        { "type": "memory", "key": "   RAM   ", "keyColor": "cyan",    "format": "{used}  {percentage}" },
+        { "type": "uptime", "key": "   Uptime", "keyColor": "magenta", "format": "{?days}{days}d {?}{hours}h {minutes}m" }
     ]
 }

@@ -29,12 +29,7 @@ fi
 
 step "zsh: new terminals get the current caelestia scheme"
 z=$HOME/.zshrc
-if ! grep -q 'caelestia/sequences.txt' "$z" 2>/dev/null; then
-    cat >>"$z" <<'EOF'
-# caelestia: apply the current colour scheme to new terminals (running ones are recoloured by caelestia)
-[[ -o interactive && -r ~/.local/state/caelestia/sequences.txt ]] && cat ~/.local/state/caelestia/sequences.txt
-EOF
-fi
+"$HERE/zsh/setup-colors.sh"
 # zoxide's doctor wants its init to be the last thing in .zshrc
 if grep -q 'zoxide init zsh' "$z" && [[ $(grep -v '^\s*\(#.*\)\?$' "$z" | tail -1) != *'zoxide init zsh'* ]]; then
     sed -i '/zoxide init zsh/d' "$z"
@@ -109,9 +104,7 @@ rpm -q libdnf5-plugin-actions >/dev/null || sudo dnf install -y libdnf5-plugin-a
 sudo install -Dm644 "$HERE"/dnf/snapper.actions /etc/dnf/libdnf5-plugins/actions.d/snapper.actions
 
 step "workspace overview (Super+A)"
-ov=$HOME/.config/quickshell/overview
-[[ -d $ov/.git ]] || git clone https://github.com/Shanu-Kumawat/quickshell-overview "$ov"
-git -C "$ov" checkout -q 47f0d402822b26805ed0ecea4a770c38c537b728
+"$HERE/overview/install.sh"
 
 step "VS Code: Ctrl+Shift+V pastes in the editor too (Super+V clipboard.sh sends it for text)"
 kb=$HOME/.config/Code/User/keybindings.json
