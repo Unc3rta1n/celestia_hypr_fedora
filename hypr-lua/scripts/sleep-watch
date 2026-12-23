@@ -13,7 +13,6 @@
 set -uo pipefail
 
 log="$HOME/convert_hypr_caelestia/sleep-watch.log"
-exec 2>>"$log" || exit 1
 OUTPUT_SETTLE_SECONDS=0.3
 LOCK_SETTLE_SECONDS=0.5
 inhibitor=
@@ -24,7 +23,7 @@ log() { echo "$(date '+%Y-%m-%dT%H:%M:%S.%3N%:z') $*" >>"$log"; }
 
 hc() { # hyprctl with a timeout: a hung Hyprland must not hang this script too
     local rc
-    timeout 5 hyprctl "$@" >/dev/null
+    timeout "${HYPRCTL_TIMEOUT:-5}" hyprctl "$@" >/dev/null
     rc=$?
     log "hyprctl $1 rc=$rc"
     return $rc
@@ -34,6 +33,12 @@ hold_sleep() { # delay lock: logind waits (InhibitDelayMaxSec, 5 s) until we rel
     systemd-inhibit --what=sleep --mode=delay --who=sleep-watch \
         --why="Disable NVIDIA outputs before sleep" sleep infinity &
     inhibitor=$!
+}
+
+release_sleep() {
+    [[ -n $inhibitor ]] || return 0
+    kill "$inhibitor" 2>/dev/null || true
+    inhibitor=
 }
 
 nvidia_outputs() { # connected connectors of the NVIDIA card, e.g. HDMI-A-1
@@ -47,25 +52,51 @@ nvidia_outputs() { # connected connectors of the NVIDIA card, e.g. HDMI-A-1
 }
 
 before_sleep() {
-    local out
+    local rules
     disabled=0
-    off_outputs=()
-    log "before_sleep: nvidia outputs: $(nvidia_outputs | tr '\n' ' ')"
-    for out in $(nvidia_outputs); do
-        hc eval "hl.monitor({ output = \"$out\", disabled = true })" && { disabled=1; off_outputs+=("$out"); }
-    done
+    mapfile -t off_outputs < <(nvidia_outputs)
+    log "before_sleep: nvidia outputs: ${off_outputs[*]}"
+    if ((${#off_outputs[@]})); then
+        printf -v rules 'hl.monitor({ output = "%s", disabled = true })\n' "${off_outputs[@]}"
+        # A timed-out request may already have changed an output. Reload it after resume.
+        disabled=1
+        HYPRCTL_TIMEOUT=0.8 hc eval "$rules"
+        sleep "$OUTPUT_SETTLE_SECONDS"
+    fi
     log "before_sleep: done disabled=$disabled"
     lock_screen
 }
 
+screen_locked() {
+    [[ $(timeout 0.15 hyprctl locked) == true ]]
+}
+
+wait_for_lock() {
+    local attempt
+    for ((attempt=0; attempt<5; attempt++)); do
+        screen_locked && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
 lock_screen() {
-    local rc
-    # let Hyprland drop the disabled outputs before caelestia creates a lock surface per screen
-    ((disabled)) && sleep "$OUTPUT_SETTLE_SECONDS"
-    timeout 3 qs -c caelestia ipc call lock lock >/dev/null
-    rc=$?
-    log "lock_screen: rc=$rc"
-    # the lock surfaces need their first frame before the system sleeps (InhibitDelayMaxSec is 5 s)
+    local locker=Caelestia rc=0
+    screen_locked && return 0
+    timeout 0.8 qs -c caelestia ipc call lock lock >/dev/null || rc=$?
+    log "lock_screen: Caelestia IPC rc=$rc"
+    if ! wait_for_lock; then
+        locker=hyprlock
+        log "lock_screen: starting hyprlock fallback"
+        hyprlock --config "${BASH_SOURCE[0]%/*}/sleep-lock.conf" \
+            --grace 0 --immediate-render --no-fade-in >>"$log" 2>&1 &
+        if ! wait_for_lock; then
+            log "lock_screen: compositor has not confirmed a lock; keeping sleep delay until resume or logind timeout"
+            return 1
+        fi
+    fi
+    log "lock_screen: lock confirmed after $locker"
+    # The compositor can accept the lock before the first lockscreen frame.
     sleep "$LOCK_SETTLE_SECONDS"
 }
 
@@ -102,20 +133,29 @@ after_resume() {
     log "after_resume: done"
 }
 
-. "${0%/*}/single-instance.sh"
-log "started: pid=$$ instance=${HYPRLAND_INSTANCE_SIGNATURE:-unset}"
-hold_sleep
-while read -r line; do
-    case $line in
-    *"PrepareForSleep (true,)"*)
-        log "PrepareForSleep true"
-        before_sleep
-        kill "$inhibitor" 2>/dev/null
-        ;;
-    *"PrepareForSleep (false,)"*)
-        log "PrepareForSleep false"
-        hold_sleep
-        after_resume
-        ;;
-    esac
-done < <(gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1)
+main() {
+    local line
+    exec 2>>"$log" || exit 1
+    . "${0%/*}/single-instance.sh"
+    log "started: pid=$$ instance=${HYPRLAND_INSTANCE_SIGNATURE:-unset}"
+    hold_sleep
+    while read -r line; do
+        case $line in
+        *"PrepareForSleep (true,)"*)
+            log "PrepareForSleep true"
+            if before_sleep; then release_sleep; fi
+            ;;
+        *"PrepareForSleep (false,)"*)
+            log "PrepareForSleep false"
+            release_sleep
+            hold_sleep
+            after_resume
+            ;;
+        esac
+    done < <(gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1)
+    release_sleep
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main
+fi

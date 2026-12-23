@@ -1,32 +1,31 @@
 #!/usr/bin/env python3
-"""Night light by the sun: Hyprsunset.sh on at sunset, off at sunrise (Chelyabinsk by default).
+"""Solar night light for Hyprland. Run with [LAT LON], --times, toggle or status."""
 
-Acts only at the transitions (and once at start), so a manual Super+N toggle holds until the
-next sunrise/sunset. Sleeps in short chunks so suspend/hibernate can't make it miss one.
-
-usage: nightlight-schedule [LAT LON]      (started from lua/autostart.lua)
-       nightlight-schedule --times        print today's sunrise/sunset and exit
-"""
+import fcntl
+import json
+import logging
 import math
 import os
-import signal
+import socket
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-LAT, LON = 55.1644, 61.4368  # same spot as the bar weather
-SCRIPT = os.path.expanduser("~/.config/hypr/scripts/Hyprsunset.sh")
-STATE = os.path.expanduser("~/.cache/.hyprsunset_state")
-CHUNK = 300  # s
+LAT, LON = 55.1644, 61.4368
+NIGHT = int(os.getenv("HYPRSUNSET_TEMP", "4500"))
+FADE = timedelta(minutes=30)
+DISABLED = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "hypr/nightlight-disabled"
+STATE = Path.home() / ".cache/.hyprsunset_state"
 
 
 def sun_times(day: datetime, lat: float, lon: float) -> tuple[datetime, datetime]:
     """Sunrise/sunset (UTC) via the standard sunrise equation, ~1 min accuracy."""
     rad, deg = math.radians, math.degrees
-    noon = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
+    noon = datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
     jdate = noon.timestamp() / 86400 + 2440587.5
-    n = math.ceil(jdate - 2451545.0 + 0.0008)
+    n = round(jdate - 2451545.0 + lon / 360)
     jstar = n - lon / 360
     m = (357.5291 + 0.98560028 * jstar) % 360
     c = 1.9148 * math.sin(rad(m)) + 0.02 * math.sin(rad(2 * m)) + 0.0003 * math.sin(rad(3 * m))
@@ -35,56 +34,152 @@ def sun_times(day: datetime, lat: float, lon: float) -> tuple[datetime, datetime
     decl = math.asin(math.sin(rad(lam)) * math.sin(rad(23.4397)))
     cos_w = (math.sin(rad(-0.833)) - math.sin(rad(lat)) * math.sin(decl)) / (math.cos(rad(lat)) * math.cos(decl))
     w = deg(math.acos(max(-1.0, min(1.0, cos_w))))  # clamp: polar day/night
-    to_dt = lambda j: datetime.fromtimestamp((j - 2440587.5) * 86400, timezone.utc)
+
+    def to_dt(j: float) -> datetime:
+        return datetime.fromtimestamp((j - 2440587.5) * 86400, UTC)
+
     return to_dt(jtransit - w / 360), to_dt(jtransit + w / 360)
 
 
-def is_night(now: datetime, lat: float, lon: float) -> bool:
-    rise, set_ = sun_times(now, lat, lon)
-    return not (rise <= now < set_)
+def target(now: datetime, rise: datetime, sunset: datetime) -> int | None:
+    """None means identity, with no colour transform."""
+    daylight = min(now - rise, sunset - now)
+    if daylight >= FADE:
+        return None
+    return round(NIGHT + (6500 - NIGHT) * max(0, daylight / FADE))
 
 
-def current() -> str:
+def next_event(now: datetime, lat: float, lon: float) -> datetime:
+    for event in sun_times(now, lat, lon):
+        if event > now:
+            return event
+    return sun_times(now + timedelta(days=1), lat, lon)[0]
+
+
+def ipc(*args: str) -> str:
+    return subprocess.run(
+        ["hyprctl", "hyprsunset", *args],
+        capture_output=True,
+        text=True,
+        timeout=3,
+        check=True,
+    ).stdout.strip()
+
+
+def current() -> int | None:
+    identity = ipc("identity", "get")
+    if identity == "true":
+        return None
+    if identity != "false":
+        raise RuntimeError(f"Hyprsunset unavailable: {identity}")
+    return int(ipc("temperature"))
+
+
+def sync(actual: int | None, want: int | None) -> None:
+    if actual != want:
+        if want is None:
+            ipc("identity", "true")
+        else:
+            ipc("temperature", str(want))
+        if current() != want:
+            raise RuntimeError("Hyprsunset did not apply the requested temperature")
+    state = "off" if want is None else "on"
+    if not STATE.exists() or STATE.read_text().strip() != state:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(state + "\n")
+
+
+def ensure_service() -> int | None:
     try:
-        return open(STATE).read().strip()
-    except OSError:
-        return "off"
+        return current()
+    except (subprocess.CalledProcessError, RuntimeError):
+        # Reap a previous child before checking for another running instance.
+        while True:
+            try:
+                if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                    break
+            except ChildProcessError:
+                break
+        running = subprocess.run(
+            ["pgrep", "-u", str(os.getuid()), "-x", "hyprsunset"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+        )
+        if running.returncode != 1:
+            raise
+        subprocess.Popen(["hyprsunset", "-i"], start_new_session=True, stdout=subprocess.DEVNULL)
+        time.sleep(0.3)
+        return current()
 
 
-def apply(night: bool) -> None:
-    want = "on" if night else "off"
-    if current() != want:
-        subprocess.run([SCRIPT, "toggle"], check=False)
+def desired(now: datetime, lat: float, lon: float, force_until: datetime | None, disabled: Path) -> int | None:
+    if disabled.exists():
+        return None
+    if force_until and now < force_until:
+        return NIGHT
+    return target(now, *sun_times(now, lat, lon))
 
 
-def kill_old_copies() -> None:
-    """One copy only: a Hyprland crash + restart runs autostart again while the old copy keeps
-    running, and two copies would toggle the night light twice (on, then straight back off)."""
-    found = subprocess.run(["pgrep", "-f", "scripts/nightlight-schedule"],
-                           capture_output=True, text=True, check=False).stdout.split()
-    for pid in map(int, found):
-        if pid != os.getpid():
-            os.kill(pid, signal.SIGTERM)
+def manual_toggle(actual: int | None, now: datetime, lat: float, lon: float, disabled: Path) -> datetime | None:
+    if actual is None:
+        disabled.unlink(missing_ok=True)
+        return next_event(now, lat, lon)
+    disabled.parent.mkdir(parents=True, exist_ok=True)
+    disabled.touch()
+    return None
 
 
-def main() -> int:
+def serve(channel: socket.socket, lat: float, lon: float) -> None:
+    force_until = None
+    toggle = False
+    channel.settimeout(15)
+    while Path(channel.getsockname()).exists():
+        try:
+            actual = ensure_service()
+            now = datetime.now(UTC)
+            if toggle:
+                force_until = manual_toggle(actual, now, lat, lon, DISABLED)
+            sync(actual, desired(now, lat, lon, force_until, DISABLED))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            logging.exception("Cannot update night light")
+        try:
+            toggle = channel.recv(16) == b"toggle"
+        except TimeoutError:
+            toggle = False
+
+
+def main() -> None:
     args = sys.argv[1:]
-    if args and args[0] == "--times":
-        rise, set_ = sun_times(datetime.now(timezone.utc), LAT, LON)
-        print(f"sunrise {rise.astimezone():%H:%M}  sunset {set_.astimezone():%H:%M}")
-        return 0
-    lat, lon = (float(args[0]), float(args[1])) if len(args) >= 2 else (LAT, LON)
-    kill_old_copies()
+    if args == ["--times"]:
+        rise, sunset = sun_times(datetime.now(UTC), LAT, LON)
+        sys.stdout.write(f"sunrise {rise.astimezone():%H:%M}  sunset {sunset.astimezone():%H:%M}\n")
+        return
+    if args == ["status"]:
+        temp = current()
+        info = {
+            "class": "on" if temp else "off",
+            "text": "🌇" if temp else "☀",
+            "tooltip": f"Night light {temp} K" if temp else "Night light off",
+        }
+        sys.stdout.write(json.dumps(info) + "\n")
+        return
 
-    night = is_night(datetime.now(timezone.utc), lat, lon)
-    apply(night)
-    while True:
-        time.sleep(CHUNK)
-        now_night = is_night(datetime.now(timezone.utc), lat, lon)
-        if now_night != night:  # a sunrise/sunset passed since the last check
-            night = now_night
-            apply(night)
+    directory = Path(os.environ["XDG_RUNTIME_DIR"]) / "hypr" / os.environ["HYPRLAND_INSTANCE_SIGNATURE"]
+    address = directory / "nightlight.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+        if args in (["toggle"], ["init"]):
+            channel.sendto(args[0].encode(), str(address))
+            return
+        lat, lon = map(float, args) if args else (LAT, LON)
+        with (directory / "nightlight.lock").open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            address.unlink(missing_ok=True)
+            channel.bind(str(address))
+            serve(channel, lat, lon)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
