@@ -1,0 +1,49 @@
+{
+  "firstDayOfWeek": 1,
+  "clockFormat": "24h",
+  "acLockTimeout": 600,
+  "batteryLockTimeout": 600,
+  "notificationFocusedMonitor": true,
+  "notificationShowTimeoutBar": true,
+  "soundNewNotification": false,
+  "lockBeforeSuspend": true,
+  "barConfigs": [
+    {
+      "id": "default",
+      "name": "Main Bar",
+      "enabled": true,
+      "visible": true,
+      "position": 0,
+      "screenPreferences": ["all"],
+      "showOnLastDisplay": true,
+      "leftWidgets": ["launcherButton", "workspaceSwitcher", "focusedWindow"],
+      "centerWidgets": ["music", "clock", "weather"],
+      "rightWidgets": [
+        "systemTray", "clipboard", "privacyIndicator", "keyboard_layout_name",
+        {
+          "id": "sysmon",
+          "enabled": true,
+          "metrics": [
+            {"device": "cpu", "vals": ["usage"]},
+            {"device": "memory", "vals": ["used"]}
+          ],
+          "separator": "separate"
+        },
+        "notificationButton", "sessionExtras", "battery", "controlCenterButton"
+      ],
+      "spacing": 4,
+      "innerPadding": 2,
+      "widgetStyle": "pills",
+      "transparency": 1,
+      "widgetTransparency": 1,
+      "barLengthMode": "full",
+      "barLengthPercent": 100,
+      "fontScale": 1,
+      "iconScale": 1,
+      "scrollEnabled": true,
+      "scrollXBehavior": "focusWindow",
+      "scrollYBehavior": "workspace",
+      "rightClickAction": "edit-widgets"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "sessionExtras",
+  "name": "CMF Buds & Telegram",
+  "description": "CMF Buds Pro 2 battery levels and duplicate Telegram filtering for KDE Connect.",
+  "version": "1.0.0",
+  "author": "Unc3rta1n",
+  "type": "composite",
+  "capabilities": ["daemon", "dankbar-widget"],
+  "icon": "earbuds",
+  "components": {
+    "daemon": "./SessionDaemon.qml",
+    "widget": "./BudsWidget.qml"
+  }
+}

@@ -1,0 +1,176 @@
+// Standalone Niri session. Hyprland starts Caelestia separately.
+// Align the bottom edges. Only the office Samsung is rotated on HDMI.
+output "eDP-1" {
+    mode "1920x1080@165"
+    scale 1
+    position x=0 y=840
+}
+output "DP-1" {
+    mode "1920x1080@60"
+    scale 1
+    position x=1920 y=840
+}
+output "Samsung Electric Company S24C450 HLND300483" {
+    mode "1920x1200@59.95"
+    scale 1
+    transform "90"
+    position x=3840 y=0
+}
+
+workspace "ws-1" { open-on-output "DP-1"; }
+workspace "ws-2" { open-on-output "DP-1"; }
+workspace "ws-3" { open-on-output "DP-1"; }
+workspace "ws-4" { open-on-output "eDP-1"; }
+workspace "ws-5" { open-on-output "HDMI-A-1"; }
+
+window-rule {
+    match app-id="(?i)^(pavucontrol|org[.]pulseaudio[.]pavucontrol|com[.]saivert[.]pwvucontrol|nm-connection-editor|blueman-manager)$"
+    match app-id="(?i)^(org[.]gnome[.]Calculator|qalculate-gtk|bitwarden|com[.]github[.]wwmm[.]easyeffects)$"
+    open-floating true
+}
+window-rule {
+    match title="(?i)^(picture-in-picture|картинка в картинке)$"
+    open-floating true
+    default-floating-position x=24 y=48 relative-to="top-right"
+}
+
+include "dms/layout.kdl" optional=true
+include "dms/colors.kdl" optional=true
+include "dms/windowrules.kdl" optional=true
+include "dms/alttab.kdl" optional=true
+include "dms/outputs.kdl" optional=true
+include "dms/animations.kdl" optional=true
+
+input {
+    keyboard {
+        xkb {
+            layout "us,ru"
+            options "grp:caps_toggle"
+        }
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+}
+
+// hyprpolkitagent already runs under graphical-session.target on this host.
+spawn-at-startup "env" "DMS_DISABLE_POLKIT=1" "dms" "run"
+
+binds {
+    Mod+Return { spawn "ghostty"; }
+    Mod+E { spawn "dolphin"; }
+    Mod+Shift+E hotkey-overlay-title="Exit Niri" { quit; }
+    Mod+Alt+E { spawn "ghostty" "-e" "yazi"; }
+    Mod+C hotkey-overlay-title="SSH" { spawn-sh "$HOME/.config/hypr/scripts/menus.sh ssh"; }
+    Mod+Ctrl+V { spawn "dms" "ipc" "call" "clipboard" "toggle"; }
+    Mod+Ctrl+B { spawn "dms" "ipc" "call" "dash" "toggle" "overview"; }
+    Mod+W { spawn "dms" "ipc" "call" "dankdash" "wallpaper"; }
+    Mod+I { spawn "dms" "ipc" "call" "settings" "toggle"; }
+    Mod+Slash { spawn "dms" "ipc" "call" "keybinds" "toggle" "niri"; }
+    Mod+Space { spawn "dms" "ipc" "call" "launcher" "toggle"; }
+    Mod+A { spawn "dms" "ipc" "call" "control-center" "toggle"; }
+    Mod+X { spawn "dms" "ipc" "call" "powermenu" "toggle"; }
+    Mod+Alt+L { spawn "dms" "ipc" "call" "lock" "lock"; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+L { spawn "dms" "ipc" "call" "lock" "lock"; }
+    Ctrl+Alt+L { spawn "dms" "ipc" "call" "lock" "lock"; }
+    Mod+P { spawn "dms" "ipc" "call" "powermenu" "toggle"; }
+    Ctrl+Alt+P { spawn "dms" "ipc" "call" "powermenu" "toggle"; }
+    Ctrl+Alt+Delete { quit; }
+    Mod+Q repeat=false { close-window; }
+    Mod+Tab { toggle-overview; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-workspace-up; }
+    Mod+Down { focus-workspace-down; }
+    Mod+Shift+Left { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+Up { move-column-to-workspace-up; }
+    Mod+Shift+Down { move-column-to-workspace-down; }
+    Mod+Ctrl+Left { focus-monitor-left; }
+    Mod+Ctrl+Right { focus-monitor-right; }
+    Mod+Ctrl+Up { focus-monitor-up; }
+    Mod+Ctrl+Down { focus-monitor-down; }
+    Mod+F { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+V { toggle-window-floating; }
+    Mod+R { switch-preset-column-width; }
+    Mod+Shift+R { switch-preset-column-width-back; }
+    Mod+Ctrl+F { expand-column-to-available-width; }
+    Mod+Minus { set-column-width "-10%"; }
+    Mod+Equal { set-column-width "+10%"; }
+    Mod+H { set-column-width "50%"; }
+    Mod+S repeat=false hotkey-overlay-title="Split 50/50 with right neighbor" { spawn-sh "bash ~/.config/niri/split"; }
+    Mod+Alt+S repeat=false hotkey-overlay-title="Split 50/50 with left neighbor" { spawn-sh "bash ~/.config/niri/split left"; }
+    Mod+BracketLeft { consume-or-expel-window-left; }
+    Mod+BracketRight { consume-or-expel-window-right; }
+    Mod+J { focus-window-or-workspace-down; }
+    Mod+K { focus-window-or-workspace-up; }
+    Mod+WheelScrollDown cooldown-ms=100 { focus-column-right; }
+    Mod+WheelScrollUp cooldown-ms=100 { focus-column-left; }
+    Mod+Shift+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    Mod+Shift+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+    Mod+Ctrl+WheelScrollDown cooldown-ms=150 { move-column-right; }
+    Mod+Ctrl+WheelScrollUp cooldown-ms=150 { move-column-left; }
+    Mod+Comma { focus-workspace-up; }
+    Mod+Period { focus-workspace-down; }
+    Mod+Ctrl+F9 { move-workspace-to-monitor-left; }
+    Mod+Ctrl+F10 { move-workspace-to-monitor-right; }
+    Mod+Ctrl+F11 { move-workspace-to-monitor-up; }
+    Mod+Ctrl+F12 { move-workspace-to-monitor-down; }
+
+    // Named workspaces follow their outputs. Higher numbers use Niri's dynamic indexes.
+    Mod+1 { focus-workspace "ws-1"; }
+    Mod+Shift+1 { move-window-to-workspace "ws-1"; }
+    Mod+Ctrl+1 { move-window-to-workspace "ws-1" focus=false; }
+    Mod+2 { focus-workspace "ws-2"; }
+    Mod+Shift+2 { move-window-to-workspace "ws-2"; }
+    Mod+Ctrl+2 { move-window-to-workspace "ws-2" focus=false; }
+    Mod+3 { focus-workspace "ws-3"; }
+    Mod+Shift+3 { move-window-to-workspace "ws-3"; }
+    Mod+Ctrl+3 { move-window-to-workspace "ws-3" focus=false; }
+    Mod+4 { focus-workspace "ws-4"; }
+    Mod+Shift+4 { move-window-to-workspace "ws-4"; }
+    Mod+Ctrl+4 { move-window-to-workspace "ws-4" focus=false; }
+    Mod+5 { focus-workspace "ws-5"; }
+    Mod+Shift+5 { move-window-to-workspace "ws-5"; }
+    Mod+Ctrl+5 { move-window-to-workspace "ws-5" focus=false; }
+    Mod+6 { focus-workspace 6; }
+    Mod+Shift+6 { move-window-to-workspace 6; }
+    Mod+Ctrl+6 { move-window-to-workspace 6 focus=false; }
+    Mod+7 { focus-workspace 7; }
+    Mod+Shift+7 { move-window-to-workspace 7; }
+    Mod+Ctrl+7 { move-window-to-workspace 7 focus=false; }
+    Mod+8 { focus-workspace 8; }
+    Mod+Shift+8 { move-window-to-workspace 8; }
+    Mod+Ctrl+8 { move-window-to-workspace 8 focus=false; }
+    Mod+9 { focus-workspace 9; }
+    Mod+Shift+9 { move-window-to-workspace 9; }
+    Mod+Ctrl+9 { move-window-to-workspace 9 focus=false; }
+    Mod+0 { focus-workspace 10; }
+    Mod+Shift+0 { move-window-to-workspace 10; }
+    Mod+Ctrl+0 { move-window-to-workspace 10 focus=false; }
+
+    Print { screenshot; }
+    Mod+Shift+S hotkey-overlay-title="Capture and copy region" { spawn-sh "bash ~/.config/niri/capture save"; }
+    Alt+Shift+S { spawn-sh "bash ~/.config/niri/capture save"; }
+    Mod+Shift+T hotkey-overlay-title="OCR region" { spawn-sh "bash ~/.config/niri/capture ocr"; }
+    Mod+Alt+Q hotkey-overlay-title="Scan QR code" { spawn-sh "bash ~/.config/niri/capture qr"; }
+    Mod+Ctrl+R repeat=false hotkey-overlay-title="Record screen or window with audio / stop" { spawn-sh "bash ~/.config/niri/record portal"; }
+    Mod+Alt+R repeat=false hotkey-overlay-title="Record region / stop" { spawn-sh "bash ~/.config/niri/record area"; }
+    Mod+Ctrl+Shift+R repeat=false hotkey-overlay-title="Pause or resume recording" { spawn-sh "bash ~/.config/niri/record pause"; }
+    Mod+Alt+V hotkey-overlay-title="Saved recordings" { spawn-sh "mkdir -p ~/Videos/Recordings && dolphin ~/Videos/Recordings"; }
+    Mod+F6 { spawn "dms" "screenshot" "full"; }
+    Alt+F6 { spawn "dms" "screenshot" "window"; }
+    XF86AudioMicMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle"; }
+    XF86AudioPlay allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioNext allow-when-locked=true { spawn "playerctl" "next"; }
+    XF86AudioPrev allow-when-locked=true { spawn "playerctl" "previous"; }
+    XF86AudioStop allow-when-locked=true { spawn "playerctl" "stop"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+" "-l" "1.0"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "-c" "backlight" "set" "+5%"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "-c" "backlight" "set" "5%-"; }
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Reuse the standalone image handlers installed with our Caelestia patches.
+set -euo pipefail
+handler=/etc/xdg/quickshell/caelestia/assets/capture-action.sh
+if [[ ! -r $handler ]]; then
+    if [[ $1 == save ]]; then exec dms screenshot --no-confirm; fi
+    notify-send -u critical "Capture" "Missing $handler"
+    exit 1
+fi
+image=$(mktemp --suffix=.png)
+trap 'rm -f -- "$image"' EXIT
+dms screenshot --stdout --format png --no-confirm --no-notify --no-file --no-clipboard > "$image"
+if [[ -s $image ]]; then
+    bash "$handler" "$1" "$image"
+fi

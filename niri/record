@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Only manage the recorder owned by this Niri session.
+set -euo pipefail
+unit=niri-capture.service
+notify() { notify-send -a "Niri" "Screen recorder" "$1"; }
+trap 'notify "Command failed. Check journalctl --user -u niri-capture.service"' ERR
+
+if [[ ${1:-} == pause ]]; then
+    if systemctl --user is-active --quiet "$unit"; then
+        gsr-cli -ipc "$XDG_RUNTIME_DIR/niri-capture.sock" toggle-pause
+        notify "Pause toggled"
+    else
+        notify "No active recording"
+    fi
+    exit 0
+fi
+
+if systemctl --user is-active --quiet "$unit"; then
+    systemctl --user stop "$unit"
+    exit 0
+fi
+
+case ${1:-} in
+    portal) source_args=(-w portal -a default_output) ;;
+    area)
+        geometry=$(dms screenshot -g --no-confirm) || exit 1
+        [[ -n $geometry ]] || exit 0
+        if [[ ! $geometry =~ ^(-?[0-9]+),(-?[0-9]+)[[:space:]]+([1-9][0-9]*)x([1-9][0-9]*)$ ]]; then
+            notify "Invalid region geometry"
+            exit 1
+        fi
+        source_args=(-w region -region "${BASH_REMATCH[3]}x${BASH_REMATCH[4]}+${BASH_REMATCH[1]}+${BASH_REMATCH[2]}")
+        ;;
+    *) exit 2 ;;
+esac
+
+dir="$HOME/Videos/Recordings"
+mkdir -p "$dir"
+file="$dir/$(date +%Y-%m-%d_%H-%M-%S_%3N).mp4"
+if systemd-run --user --quiet --collect --wait --unit="$unit" \
+    --property=PartOf=graphical-session.target --property=KillSignal=SIGINT \
+    --property=RuntimeDirectory=niri-capture \
+    /usr/bin/gpu-screen-recorder "${source_args[@]}" -f 60 -o "$file" \
+    -ipc "$XDG_RUNTIME_DIR/niri-capture.sock"; then
+    if [[ -s $file ]]; then
+        notify "Saved to $file"
+    else
+        notify "No video saved"
+    fi
+else
+    notify "Recording failed or cancelled. Check journalctl --user -u $unit"
+    exit 1
+fi

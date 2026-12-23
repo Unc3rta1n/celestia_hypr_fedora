@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Resize two adjacent tiled columns without moving windows between workspaces.
+set -euo pipefail
+direction=1
+[[ ${1:-right} != left ]] || direction=-1
+pair=$(niri msg -j windows | jq -r --argjson direction "$direction" '
+    def col: .layout.pos_in_scrolling_layout[0];
+    map(select(col != null)) as $tiles
+    | $tiles[] | select(.is_focused) as $current
+    | [$tiles[] | select(.workspace_id == $current.workspace_id)
+       | select((col - ($current | col) | fabs) == 1)]
+    | sort_by([((col - ($current | col)) * $direction), .focus_timestamp.secs, .focus_timestamp.nanos])
+    | [$current.id, last.id] | @tsv')
+if [[ -z $pair ]]; then
+    notify-send -u low "Niri" "Select a tiled window to split."
+    exit 0
+fi
+read -r current neighbor <<< "$pair"
+niri msg action set-window-width --id "$current" 50%
+if [[ -n $neighbor ]]; then
+    niri msg action set-window-width --id "$neighbor" 50%
+    # Scroll the chosen pair into view even if another column was visible before.
+    niri msg action focus-window --id "$neighbor"
+    niri msg action focus-window --id "$current"
+fi
