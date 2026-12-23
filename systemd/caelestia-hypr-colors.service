@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply Caelestia colours to Hyprland
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/hyprctl reload

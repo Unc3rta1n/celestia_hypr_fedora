@@ -1,0 +1,8 @@
+[Unit]
+Description=Reload Hyprland when the Caelestia scheme changes
+
+[Path]
+PathChanged=%h/.local/state/caelestia/scheme.json
+
+[Install]
+WantedBy=default.target

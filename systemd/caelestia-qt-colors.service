@@ -1,0 +1,7 @@
+[Unit]
+Description=Render the Caelestia Qt and Kvantum themes
+ConditionPathExists=%h/.local/state/caelestia/scheme.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.config/hypr/scripts/caelestia-qt-colors.py

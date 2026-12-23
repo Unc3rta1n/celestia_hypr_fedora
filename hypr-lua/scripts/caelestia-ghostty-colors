@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Set Ghostty's first frame before the interactive shell sends its OSC palette.
+set -euo pipefail
+scheme=$HOME/.local/state/caelestia/scheme.json
+out=$HOME/.config/ghostty/caelestia-background.conf
+[[ -f $scheme ]] || exit 0
+color=$(jq -er '.colours.background | select(type == "string" and test("^[0-9a-fA-F]{6}$"))' "$scheme") || {
+    echo "Missing or invalid background in $scheme" >&2
+    exit 1
+}
+line="background = #$color"
+if [[ -f $out && $(<"$out") == "$line" ]]; then exit 0; fi
+mkdir -p "${out%/*}"
+tmp=$(mktemp "$out.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\n' "$line" > "$tmp"
+mv -f -- "$tmp" "$out"
+# No running Ghostty is normal. Signal only our own processes with a registered handler.
+pkill -USR2 --require-handler -u "$UID" -x ghostty || [[ $? == 1 ]]

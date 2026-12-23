@@ -39,21 +39,37 @@ sed "s|\$HOME|$HOME|" "$HERE"/hypr-lua/fuzzel-clipboard.ini > "$HOME/.config/fuz
 mkdir -p "$HOME/.local/share/color-schemes" && cp -n "$HERE"/CatppuccinMocha.colors "$HOME/.local/share/color-schemes/"
 mkdir -p "$HOME/.config/caelestia"
 cp -n "$HERE"/caelestia/shell.json "$HOME/.config/caelestia/shell.json" || true
-cp -n "$HERE"/caelestia/cli.json "$HOME/.config/caelestia/cli.json" || true
+"$HERE/caelestia/migrate-config.sh"
+"$H/scripts/caelestia-telegram-webview"
 cp "$HERE"/caelestia/session.webp "$HOME/.config/caelestia/session.webp"  # session menu sticker (paths.sessionGif)
 
 # KDE apps (Dolphin...) follow the caelestia scheme: path unit re-renders on every scheme change
 mkdir -p "$HOME/.config/systemd/user"
+cp "$HERE"/systemd/caelestia-hypr-colors.{path,service} "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now caelestia-hypr-colors.path
 cp "$HERE"/systemd/caelestia-kde-colors.{path,service} "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now caelestia-kde-colors.path
 systemctl --user start caelestia-kde-colors.service || true
+
+# Generate and select the Caelestia palette for Qt and Kvantum.
+cp "$HERE"/systemd/caelestia-qt-colors.{path,service} "$HOME/.config/systemd/user/"
+python3 "$H/scripts/caelestia-qt-colors.py" --activate
+systemctl --user daemon-reload
+systemctl --user enable --now caelestia-qt-colors.path
 
 # Firefox follows the scheme via Pywalfox: same trigger, writes ~/.cache/wal/colors.json + pywalfox update
 cp "$HERE"/systemd/caelestia-pywalfox.{path,service} "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now caelestia-pywalfox.path
 systemctl --user start caelestia-pywalfox.service || true
+
+# Telegram Desktop reloads its palette after the one-time import documented in README.md.
+cp "$HERE"/systemd/caelestia-telegram-theme.{path,service} "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now caelestia-telegram-theme.path
+systemctl --user start caelestia-telegram-theme.service
 
 # weekly: newer caelestia-shell upstream? do the local patches still apply? (notification only)
 cp "$HERE"/systemd/caelestia-upstream-check.{service,timer} "$HOME/.config/systemd/user/"

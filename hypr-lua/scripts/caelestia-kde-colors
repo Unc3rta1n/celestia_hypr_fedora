@@ -3,13 +3,14 @@
 
 caelestia only themes qtengine apps; KDE apps outside Plasma read a named colour scheme
 (dolphinrc ColorScheme=) plus the [Colors:*] groups in kdeglobals. Renders caelestia's own
-KDE template (qt{mode}.colors) from ~/.local/state/caelestia/scheme.json into
+KDE template (qt.colors) from ~/.local/state/caelestia/scheme.json into
 ~/.local/share/color-schemes/Caelestia.colors, merges it into kdeglobals and pokes running apps.
 
 Run by caelestia-kde-colors.path on every scheme change.
 """
 import configparser
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ SCHEME = HOME / ".local/state/caelestia/scheme.json"
 OUT = HOME / ".local/share/color-schemes/Caelestia.colors"
 KDEGLOBALS = HOME / ".config/kdeglobals"
 DOLPHINRC = HOME / ".config/dolphinrc"
-TEMPLATES = HOME / ".local/share/uv/tools/caelestia/lib"
+TEMPLATE = Path("/usr/share/caelestia/qt.colors")
 
 
 def ini() -> configparser.RawConfigParser:
@@ -36,13 +37,17 @@ def write_ini(cfg: configparser.RawConfigParser, path: Path) -> None:
 
 
 def render(scheme: dict) -> str:
-    template = next(TEMPLATES.glob(f"python*/site-packages/caelestia/data/templates/qt{scheme['mode']}.colors"), None)
-    if template is None:
-        sys.exit(f"caelestia qt{scheme['mode']}.colors template not found under {TEMPLATES}")
-    text = template.read_text()
-    for name, colour in scheme["colours"].items():
-        text = text.replace(f"{{{{ ${name} }}}}", f"#{colour}")
-    return text + "\n[General]\nColorScheme=Caelestia\nName=Caelestia\n"
+    """Resolve the mode choices and hex tokens in caelestia-lib's KDE template."""
+    def resolve(match: re.Match[str]) -> str:
+        value = match[1].strip()
+        if value.startswith("mode ? dark="):
+            dark, light = value.removeprefix("mode ? dark=").split(" | ")
+            value = dark if scheme["mode"] == "dark" else light
+        if value.endswith(".hex"):
+            return scheme["colours"][value.removesuffix(".hex")]
+        return value
+
+    return re.sub(r"\{\{([^{}]+)\}\}", resolve, TEMPLATE.read_text())
 
 
 def main() -> None:

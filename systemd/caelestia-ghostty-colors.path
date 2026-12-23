@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch the Caelestia scheme for Ghostty
+
+[Path]
+PathChanged=%h/.local/state/caelestia/scheme.json
+
+[Install]
+WantedBy=default.target

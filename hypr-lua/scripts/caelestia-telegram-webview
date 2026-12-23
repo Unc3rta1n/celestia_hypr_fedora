@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+# WebKitGTK 2.54 can wait for a first frame from an unmapped transparent window.
+# https://bugs.webkit.org/show_bug.cgi?id=329871
+gtk_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0
+gtk_css=$gtk_dir/gtk.css
+rule='window.webviewWindow { background: rgba(0, 0, 0, 0.004); }'
+
+if [ -f "$gtk_css" ] && grep -Fxq "$rule" "$gtk_css"; then
+    exit 0
+fi
+
+mkdir -p "$gtk_dir"
+printf '\n%s\n' "$rule" >> "$gtk_css"

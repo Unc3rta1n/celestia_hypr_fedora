@@ -1,0 +1,6 @@
+[Unit]
+Description=Synchronize Ghostty's initial background with Caelestia
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/hypr/scripts/caelestia-ghostty-colors

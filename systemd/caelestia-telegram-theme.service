@@ -1,0 +1,7 @@
+[Unit]
+Description=Generate the local Telegram Desktop palette from Caelestia
+ConditionPathExists=%h/.local/state/caelestia/scheme.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.config/hypr/scripts/caelestia-telegram-theme.py
