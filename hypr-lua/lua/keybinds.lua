@@ -205,8 +205,24 @@ bind(M("CTRL + code:43"), hl.dsp.window.move({ out_of_group = true }), "Move act
 
 ---------------------------------------------------------------- WORKSPACES
 section("Workspaces")
-bind(M("Tab"), hl.dsp.focus({ workspace = "m+1" }), "next workspace")
-bind(M("SHIFT + Tab"), hl.dsp.focus({ workspace = "m-1" }), "previous workspace")
+local function cycleOnMonitor(selector)
+    return function()
+        local monitor = hl.get_active_monitor()
+        local current = monitor and monitor.active_workspace
+        if not current then return end
+
+        -- Re-selecting the only workspace triggers workspace_back_and_forth across monitors.
+        for _, ws in ipairs(hl.get_workspaces()) do
+            if not ws.special and ws.id ~= current.id and ws.monitor and ws.monitor.id == monitor.id then
+                hl.dispatch(hl.dsp.focus({ workspace = selector }))
+                return
+            end
+        end
+    end
+end
+
+bind(M("Tab"), cycleOnMonitor("m+1"), "next workspace")
+bind(M("SHIFT + Tab"), cycleOnMonitor("m-1"), "previous workspace")
 
 for i = 1, 10 do
     local code = "code:" .. (9 + i) -- 1..0
