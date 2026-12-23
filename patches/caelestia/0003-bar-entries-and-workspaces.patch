@@ -1,0 +1,573 @@
+diff --git a/components/MaterialIcon.qml b/components/MaterialIcon.qml
+index 31a4f613..61e11965 100644
+--- a/components/MaterialIcon.qml
++++ b/components/MaterialIcon.qml
+@@ -6,6 +6,12 @@ StyledText {
+     property real fill
+     property int grade: Colours.mode === ColoursImpl.Light ? 0 : -25
+     property font fontStyle: Tokens.font.icon.small
++    // A raw glyph (e.g. nerd-font icons in bar.workspaces.windowIcons) instead of a Material ligature
++    // name: Material Symbols puts its own icons in the same private-use range, so draw it with a nerd font
++    readonly property bool isGlyph: text.length > 0 && text.length <= 2 && text.codePointAt(0) >= 0xe000
+ 
+-    font: Tokens.font.icon.size(fontStyle.pointSize).weight(fontStyle.weight).vaxes(fontStyle.variableAxes).fill(fill.toFixed(1)).grade(grade).build()
++    font: isGlyph ? Qt.font({
++        family: "JetBrainsMono Nerd Font Propo",
++        pointSize: fontStyle.pointSize
++    }) : Tokens.font.icon.size(fontStyle.pointSize).weight(fontStyle.weight).vaxes(fontStyle.variableAxes).fill(fill.toFixed(1)).grade(grade).build()
+ }
+diff --git a/modules/bar/Bar.qml b/modules/bar/Bar.qml
+index 060b4e45..e722a36f 100644
+--- a/modules/bar/Bar.qml
++++ b/modules/bar/Bar.qml
+@@ -1,6 +1,7 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
++import Caelestia.Services
+ import QtQuick.Layouts
+ import Quickshell
+ import Caelestia.Config
+@@ -68,6 +69,10 @@ ColumnLayout {
+                 popouts.hasCurrent = false;
+                 tray.expanded = true;
+             }
++        } else if (id === "media") {
++            popouts.currentName = "media";
++            popouts.currentCenter = (ch.item as Item).mapToItem(root, 0, (ch.item as Item).implicitHeight / 2).y ?? 0;
++            popouts.hasCurrent = true;
+         } else if (id === "activeWindow" && Config.bar.popouts.activeWindow && Config.bar.activeWindow.showOnHover) {
+             popouts.currentName = id.toLowerCase();
+             popouts.currentCenter = (ch.item as Item).mapToItem(root, 0, (ch.item as Item).implicitHeight / 2).y ?? 0;
+@@ -146,7 +151,7 @@ ColumnLayout {
+                     ActiveWindow {
+                         objectName: "taskbarActiveWindow"
+                         bar: root
+-                        monitor: Brightness.getMonitorForScreen(root.screen)
++                        monitor: Brightness.getMonitorForScreen(root.screen) ?? null
+                     }
+                 }
+             }
+@@ -166,6 +171,50 @@ ColumnLayout {
+                     }
+                 }
+             }
++            DelegateChoice {
++                roleValue: "weather"
++                delegate: EntryWrapper {
++                    WeatherEntry {
++                        objectName: "taskbarWeather"
++                    }
++                }
++            }
++            DelegateChoice {
++                roleValue: "media"
++                delegate: EntryWrapper {
++                    // only takes space while some player is around
++                    visible: Players.active !== null
++
++                    MediaEntry {}
++                }
++            }
++            DelegateChoice {
++                roleValue: "recording"
++                delegate: EntryWrapper {
++                    // only takes space in the bar while recording
++                    visible: Recorder.running
++
++                    RecordingEntry {}
++                }
++            }
++            DelegateChoice {
++                roleValue: "privacy"
++                delegate: EntryWrapper {
++                    // only takes space while an app is using the mic or the camera
++                    visible: Privacy.micActive || Privacy.cameraActive
++
++                    PrivacyEntry {}
++                }
++            }
++            DelegateChoice {
++                roleValue: "gpu"
++                delegate: EntryWrapper {
++                    // only takes space while the NVIDIA dGPU is doing something
++                    visible: GpuStats.busy
++
++                    GpuEntry {}
++                }
++            }
+             DelegateChoice {
+                 roleValue: "statusIcons"
+                 delegate: EntryWrapper {
+diff --git a/modules/bar/components/ActiveWindow.qml b/modules/bar/components/ActiveWindow.qml
+index 0b90cdd9..7f9feaca 100644
+--- a/modules/bar/components/ActiveWindow.qml
++++ b/modules/bar/components/ActiveWindow.qml
+@@ -35,6 +35,9 @@ Item {
+         // Length - 2 cause repeater counts as a child
+         return bar.height - otherHeight - bar.spacing * (bar.children.length - 1) - bar.vPadding * 2;
+     }
++    // Title needs room to be readable; below that only the icon is shown (full title is in the hover popout)
++    readonly property int minTitleLength: 120
++    readonly property bool showTitle: maxHeight - icon.height >= minTitleLength
+     property Title current: text1
+ 
+     function levenshteinGreaterThan(first: string, second: string, threshold: int): bool {
+@@ -85,7 +88,7 @@ Item {
+ 
+     clip: true
+     implicitWidth: Math.max(icon.implicitWidth, current.implicitHeight)
+-    implicitHeight: icon.implicitHeight + current.implicitWidth + current.anchors.topMargin
++    implicitHeight: icon.implicitHeight + (showTitle ? current.implicitWidth + current.anchors.topMargin : 0)
+ 
+     Loader {
+         asynchronous: true
+@@ -161,7 +164,7 @@ Item {
+ 
+         font: metrics.font
+         color: root.colour
+-        opacity: root.current === this ? 1 : 0
++        opacity: root.showTitle && root.current === this ? 1 : 0
+         horizontalAlignment: Text.AlignLeft
+ 
+         transform: [
+diff --git a/modules/bar/components/GpuEntry.qml b/modules/bar/components/GpuEntry.qml
+new file mode 100644
+index 00000000..109c514e
+--- /dev/null
++++ b/modules/bar/components/GpuEntry.qml
+@@ -0,0 +1,53 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Scheme
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import qs.services
++
++// Bar entry "gpu": NVIDIA dGPU load and temperature while it is busy (see services/GpuStats.qml).
++// The wrapper in Bar.qml hides it while the card idles.
++StyledRect {
++    id: root
++
++    readonly property int padding: Tokens.padding.small
++    readonly property bool hot: GpuStats.temp >= 80
++
++    implicitWidth: Tokens.sizes.bar.innerWidth
++    implicitHeight: layout.implicitHeight + root.padding * 2
++
++    color: Qt.alpha(hot ? Colours.palette.errorContainer : Colours.palette.secondaryContainer, 0.9)
++    radius: Tokens.rounding.full
++
++    ColumnLayout {
++        id: layout
++
++        anchors.centerIn: parent
++        spacing: Tokens.spacing.extraSmall
++
++        MaterialIcon {
++            Layout.alignment: Qt.AlignHCenter
++            text: "memory"
++            color: root.hot ? Colours.palette.onErrorContainer : Colours.palette.onSecondaryContainer
++            fill: 1
++        }
++
++        StyledText {
++            Layout.alignment: Qt.AlignHCenter
++            text: GpuStats.util + "%"
++            horizontalAlignment: Text.AlignHCenter
++            font: Tokens.font.mono.small
++            color: root.hot ? Colours.palette.onErrorContainer : Colours.palette.onSecondaryContainer
++        }
++
++        StyledText {
++            Layout.alignment: Qt.AlignHCenter
++            text: GpuStats.temp + "°"
++            horizontalAlignment: Text.AlignHCenter
++            font: Tokens.font.mono.small
++            color: root.hot ? Colours.palette.onErrorContainer : Colours.palette.onSecondaryContainer
++        }
++    }
++}
+diff --git a/modules/bar/components/MediaEntry.qml b/modules/bar/components/MediaEntry.qml
+new file mode 100644
+index 00000000..8cae9660
+--- /dev/null
++++ b/modules/bar/components/MediaEntry.qml
+@@ -0,0 +1,35 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Scheme
++import Caelestia.Config
++import qs.components
++import qs.services
++
++// Bar entry "media" (was waybar mpris): play/pause icon; hover shows the "media" popout
++// (cover, title, controls). Click: play/pause; wheel: next/previous. Hidden by Bar.qml without a player.
++MaterialIcon {
++    id: root
++
++    readonly property var player: Players.active
++
++    animate: true
++    text: player?.isPlaying ? "pause_circle" : "play_circle"
++    fill: player?.isPlaying ? 1 : 0
++    color: Colours.palette.secondary
++
++    MouseArea {
++        anchors.fill: parent
++        anchors.margins: -Tokens.padding.small
++        cursorShape: Qt.PointingHandCursor
++        // let hover reach the bar so it can open the popout
++        hoverEnabled: false
++        onClicked: root.player?.togglePlaying()
++        onWheel: wheel => {
++            if (wheel.angleDelta.y < 0 && root.player?.canGoNext)
++                root.player.next();
++            else if (wheel.angleDelta.y > 0 && root.player?.canGoPrevious)
++                root.player.previous();
++        }
++    }
++}
+diff --git a/modules/bar/components/PrivacyEntry.qml b/modules/bar/components/PrivacyEntry.qml
+new file mode 100644
+index 00000000..44fa1005
+--- /dev/null
++++ b/modules/bar/components/PrivacyEntry.qml
+@@ -0,0 +1,45 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Scheme
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import qs.services
++
++// Bar entry "privacy": mic / camera icons while some app is using them (see services/Privacy.qml).
++// The wrapper in Bar.qml hides it while neither is in use.
++StyledRect {
++    id: root
++
++    readonly property int padding: Tokens.padding.small
++
++    implicitWidth: Tokens.sizes.bar.innerWidth
++    implicitHeight: layout.implicitHeight + root.padding * 2
++
++    color: Qt.alpha(Colours.palette.tertiaryContainer, 0.9)
++    radius: Tokens.rounding.full
++
++    ColumnLayout {
++        id: layout
++
++        anchors.centerIn: parent
++        spacing: Tokens.spacing.extraSmall
++
++        MaterialIcon {
++            Layout.alignment: Qt.AlignHCenter
++            visible: Privacy.micActive
++            text: "mic"
++            color: Colours.palette.onTertiaryContainer
++            fill: 1
++        }
++
++        MaterialIcon {
++            Layout.alignment: Qt.AlignHCenter
++            visible: Privacy.cameraActive
++            text: "videocam"
++            color: Colours.palette.onTertiaryContainer
++            fill: 1
++        }
++    }
++}
+diff --git a/modules/bar/components/RecordingEntry.qml b/modules/bar/components/RecordingEntry.qml
+new file mode 100644
+index 00000000..8acd221d
+--- /dev/null
++++ b/modules/bar/components/RecordingEntry.qml
+@@ -0,0 +1,90 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Services
++import Caelestia.Scheme
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import qs.components.controls
++
++// Bar entry "recording": blinking REC dot, elapsed time, pause/resume and stop.
++// The wrapper in Bar.qml hides it while nothing is recording.
++StyledRect {
++    id: root
++
++    readonly property int padding: Tokens.padding.small
++
++    implicitWidth: Tokens.sizes.bar.innerWidth
++    implicitHeight: layout.implicitHeight + root.padding * 2
++
++    color: Qt.alpha(Recorder.paused ? Colours.palette.tertiaryContainer : Colours.palette.errorContainer, 0.9)
++    radius: Tokens.rounding.full
++
++    ServiceRef { service: Recorder }
++
++    ColumnLayout {
++        id: layout
++
++        anchors.centerIn: parent
++        spacing: Tokens.spacing.extraSmall
++
++        MaterialIcon {
++            Layout.alignment: Qt.AlignHCenter
++            text: Recorder.paused ? "pause_circle" : "radio_button_checked"
++            color: Recorder.paused ? Colours.palette.onTertiaryContainer : Colours.palette.error
++            fill: 1
++
++            SequentialAnimation on opacity {
++                running: Recorder.running && !Recorder.paused
++                alwaysRunToEnd: true
++                loops: Animation.Infinite
++
++                Anim {
++                    from: 1
++                    to: 0.2
++                    duration: Tokens.anim.durations.extraLarge
++                }
++                Anim {
++                    from: 0.2
++                    to: 1
++                    duration: Tokens.anim.durations.extraLarge
++                }
++            }
++        }
++
++        StyledText {
++            Layout.alignment: Qt.AlignHCenter
++            text: {
++                const e = Recorder.elapsed;
++                const h = Math.floor(e / 3600);
++                const m = Math.floor((e % 3600) / 60);
++                const s = Math.floor(e % 60).toString().padStart(2, "0");
++                return h > 0 ? `${h}:${m.toString().padStart(2, "0")}\n${s}` : `${m}:${s}`;
++            }
++            horizontalAlignment: Text.AlignHCenter
++            font: Tokens.font.mono.small
++            color: Recorder.paused ? Colours.palette.onTertiaryContainer : Colours.palette.onErrorContainer
++        }
++
++        IconButton {
++            Layout.alignment: Qt.AlignHCenter
++            type: IconButton.Text
++            isRound: true
++            inactiveOnColour: Recorder.paused ? Colours.palette.onTertiaryContainer : Colours.palette.onErrorContainer
++            icon: Recorder.paused ? "play_arrow" : "pause"
++            font: Tokens.font.icon.small
++            onClicked: Recorder.togglePause()
++        }
++
++        IconButton {
++            Layout.alignment: Qt.AlignHCenter
++            type: IconButton.Text
++            isRound: true
++            inactiveOnColour: Recorder.paused ? Colours.palette.onTertiaryContainer : Colours.palette.onErrorContainer
++            icon: "stop"
++            font: Tokens.font.icon.small
++            onClicked: Recorder.stopRecording()
++        }
++    }
++}
+diff --git a/modules/bar/components/WeatherEntry.qml b/modules/bar/components/WeatherEntry.qml
+new file mode 100644
+index 00000000..2855e617
+--- /dev/null
++++ b/modules/bar/components/WeatherEntry.qml
+@@ -0,0 +1,44 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Caelestia.Scheme
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import qs.services
++
++// Bar entry "weather": condition icon + current temperature (services.weatherLocation / weatherUnits)
++StyledRect {
++    id: root
++
++    readonly property color colour: Colours.palette.secondary
++    readonly property int padding: Config.bar.clock.background ? Tokens.padding.medium : Tokens.padding.extraSmall
++
++    implicitWidth: Tokens.sizes.bar.innerWidth
++    implicitHeight: layout.implicitHeight + root.padding * 2
++
++    color: Qt.alpha(Colours.tPalette.surfaceContainer, Config.bar.clock.background ? Colours.tPalette.surfaceContainer.a : 0)
++    radius: Tokens.rounding.full
++
++    Component.onCompleted: Weather.reload()
++
++    ColumnLayout {
++        id: layout
++
++        anchors.centerIn: parent
++        spacing: Tokens.spacing.extraSmall
++
++        MaterialIcon {
++            Layout.alignment: Qt.AlignHCenter
++            text: Weather.icon
++            color: root.colour
++        }
++
++        StyledText {
++            Layout.alignment: Qt.AlignHCenter
++            text: Weather.formatTemp(Weather.cc?.tempC, true)
++            font: Tokens.font.body.builders.small.scale(1.05).build()
++            color: root.colour
++        }
++    }
++}
+diff --git a/modules/bar/components/workspaces/Workspace.qml b/modules/bar/components/workspaces/Workspace.qml
+index c1074412..29465363 100644
+--- a/modules/bar/components/workspaces/Workspace.qml
++++ b/modules/bar/components/workspaces/Workspace.qml
+@@ -32,6 +32,8 @@ Item {
+     readonly property bool isOccupied: toplevels.length > 0
+     readonly property bool hasWindows: isOccupied && showWindows && Config.bar.workspaces.maxWindowIcons > 0
+     readonly property bool focused: !!ws && activeWsAddress === ws
++    // Window icons already mark an occupied workspace: drop its indicator row to save bar height
++    readonly property bool compact: hasWindows && !focused
+     readonly property list<int> focusedShapeList: [MaterialShape.Slanted, MaterialShape.Oval, MaterialShape.Pill, MaterialShape.Triangle, MaterialShape.Arrow, MaterialShape.Diamond, MaterialShape.Pentagon, MaterialShape.Gem, MaterialShape.VerySunny, MaterialShape.Sunny, MaterialShape.Cookie4Sided, MaterialShape.Cookie6Sided, MaterialShape.Cookie7Sided, MaterialShape.Cookie9Sided, MaterialShape.Cookie12Sided, MaterialShape.Clover4Leaf, MaterialShape.SoftBurst, MaterialShape.Ghostish]
+ 
+     property color offMonitorColour: Colours.palette.outlineVariant
+@@ -183,7 +185,8 @@ Item {
+             id: indicator
+ 
+             Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+-            Layout.preferredHeight: Tokens.sizes.bar.innerWidth - Tokens.padding.small
++            Layout.preferredHeight: root.compact ? Tokens.spacing.small : Tokens.sizes.bar.innerWidth - Tokens.padding.small
++            opacity: root.compact ? 0 : 1
+             sourceComponent: {
+                 if (root.displayType === BarWorkspaceDisplay.Icons)
+                     return iconLoaderComponent;
+@@ -201,7 +204,7 @@ Item {
+             asynchronous: true
+ 
+             Layout.fillWidth: true
+-            Layout.topMargin: -Tokens.spacing.extraSmall / 2
++            Layout.topMargin: root.compact ? 0 : -Tokens.spacing.extraSmall / 2
+             Layout.preferredHeight: root.hasWindows && item ? (item as LazyListView).layoutHeight : 0
+ 
+             visible: active
+diff --git a/services/GpuStats.qml b/services/GpuStats.qml
+new file mode 100644
+index 00000000..b42db1c4
+--- /dev/null
++++ b/services/GpuStats.qml
+@@ -0,0 +1,49 @@
++pragma Singleton
++
++import QtQuick
++import Quickshell
++import Quickshell.Io
++
++// NVIDIA dGPU load for the bar's "gpu" entry. nvidia-smi is only asked while the card is powered
++// (runtime_status), so a suspended dGPU is never woken up by the poll.
++Singleton {
++    id: root
++
++    readonly property string pciPath: "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
++    readonly property int busyUtil: 5
++    readonly property int busyWatts: 8
++
++    property int util: 0
++    property int temp: 0
++    property real power: 0
++    readonly property bool busy: util >= busyUtil || power >= busyWatts
++
++    Process {
++        id: proc
++
++        command: ["sh", "-c", "grep -q active " + root.pciPath + " 2>/dev/null && "
++            + "nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits"]
++        stdout: StdioCollector {
++            onStreamFinished: {
++                const f = text.trim().split(",").map(s => parseFloat(s));
++                if (f.length === 3 && f.every(n => !isNaN(n))) {
++                    root.util = f[0];
++                    root.temp = f[1];
++                    root.power = f[2];
++                } else {
++                    root.util = 0;
++                    root.temp = 0;
++                    root.power = 0;
++                }
++            }
++        }
++    }
++
++    Timer {
++        interval: 3000
++        running: true
++        repeat: true
++        triggeredOnStart: true
++        onTriggered: proc.running = true
++    }
++}
+diff --git a/services/Privacy.qml b/services/Privacy.qml
+new file mode 100644
+index 00000000..6a9e6d90
+--- /dev/null
++++ b/services/Privacy.qml
+@@ -0,0 +1,50 @@
++pragma Singleton
++
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import qs.services as Services
++
++// What is using the microphone / camera right now, for the bar's "privacy" entry.
++Singleton {
++    id: root
++
++    // Streams recording a microphone. Captures of an output (the visualiser, "record what plays")
++    // have stream.capture.sink set and are not a privacy concern.
++    readonly property list<string> micApps: {
++        const apps = [];
++        for (const s of Services.Audio.streams) {
++            const p = s.properties;
++            if (p["media.class"] !== "Stream/Input/Audio" || p["stream.capture.sink"] === "true")
++                continue;
++            const name = Services.Audio.getStreamName(s);
++            if (!apps.includes(name))
++                apps.push(name);
++        }
++        return apps;
++    }
++    readonly property bool micActive: micApps.length > 0
++
++    // Processes holding a V4L2 device open (apps, or pipewire when they go through the camera portal)
++    property list<string> cameraApps: []
++    readonly property bool cameraActive: cameraApps.length > 0
++
++    Process {
++        id: cameraProc
++
++        // no /dev/video* -> exits at once; fuser prints the PIDs, ps their names
++        command: ["sh", "-c", "set -- /dev/video*; [ -e \"$1\" ] || exit 0; "
++            + "p=$(fuser \"$@\" 2>/dev/null | tr -s ' ' ','); p=${p#,}; [ -n \"$p\" ] && ps -o comm= -p \"$p\" | sort -u"]
++        stdout: StdioCollector {
++            onStreamFinished: root.cameraApps = text.split("\n").filter(l => l.length > 0)
++        }
++    }
++
++    Timer {
++        interval: 3000
++        running: true
++        repeat: true
++        triggeredOnStart: true
++        onTriggered: cameraProc.running = true
++    }
++}

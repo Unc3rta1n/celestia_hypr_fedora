@@ -1,0 +1,216 @@
+diff --git a/assets/pam.d/other b/assets/pam.d/other
+new file mode 100644
+index 00000000..b69f72b3
+--- /dev/null
++++ b/assets/pam.d/other
+@@ -0,0 +1,4 @@
++#%PAM-1.0
++
++auth    required    pam_deny.so
++account required    pam_deny.so
+diff --git a/assets/pam.d/passwd b/assets/pam.d/passwd
+index 4b140643..399ebe08 100644
+--- a/assets/pam.d/passwd
++++ b/assets/pam.d/passwd
+@@ -4,3 +4,6 @@ auth    required                    pam_faillock.so     preauth
+ auth    [success=1 default=bad]     pam_unix.so         nullok
+ auth    [default=die]               pam_faillock.so     authfail
+ auth    required                    pam_faillock.so     authsucc
++
++# Unlock the login keyring with the successfully verified password.
++auth    optional                    pam_gnome_keyring.so
+diff --git a/modules/lock/Content.qml b/modules/lock/Content.qml
+index 49452a6c..cfc3f39b 100644
+--- a/modules/lock/Content.qml
++++ b/modules/lock/Content.qml
+@@ -4,25 +4,35 @@ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
+ 
+-RowLayout {
++// Landscape: [weather/fetch/media] [center] [resources/notifs] in one row.
++// Portrait: center on top across both columns, the side columns below it.
++GridLayout {
+     id: root
+ 
+     required property var lock
++    readonly property bool portrait: lock.portrait
++    // height the side columns get; weather/fetch pick their detail level from it
++    readonly property real sideHeight: portrait ? height / 2 : height
+ 
+-    spacing: Tokens.spacing.largeIncreased * 2
++    columns: portrait ? 2 : 3
++    columnSpacing: Tokens.spacing.largeIncreased * 2
++    rowSpacing: Tokens.spacing.largeIncreased
+ 
+     ColumnLayout {
++        Layout.row: root.portrait ? 1 : 0
++        Layout.column: 0
+         Layout.fillWidth: true
++        Layout.fillHeight: true
+         spacing: Tokens.spacing.medium
+ 
+         WeatherInfo {
+             Layout.fillWidth: true
+-            rootHeight: root.height
++            rootHeight: root.sideHeight
+         }
+ 
+         Fetch {
+             Layout.fillWidth: true
+-            rootHeight: root.height
++            rootHeight: root.sideHeight
+         }
+ 
+         Media {
+@@ -33,11 +43,19 @@ RowLayout {
+     }
+ 
+     Center {
++        Layout.row: 0
++        Layout.column: root.portrait ? 0 : 1
++        Layout.columnSpan: root.portrait ? 2 : 1
++        Layout.alignment: Qt.AlignHCenter
++        Layout.fillHeight: !root.portrait
+         lock: root.lock
+     }
+ 
+     ColumnLayout {
++        Layout.row: root.portrait ? 1 : 0
++        Layout.column: root.portrait ? 1 : 2
+         Layout.fillWidth: true
++        Layout.fillHeight: true
+         spacing: Tokens.spacing.medium
+ 
+         Resources {
+diff --git a/modules/lock/LockSurface.qml b/modules/lock/LockSurface.qml
+index c935a0b5..338301af 100644
+--- a/modules/lock/LockSurface.qml
++++ b/modules/lock/LockSurface.qml
+@@ -17,8 +17,14 @@ WlSessionLockSurface {
+ 
+     readonly property alias unlocking: unlockAnim.running
+ 
+-    contentItem.Config.screen: screen.name
+-    contentItem.Tokens.screen: screen.name
++    // Portrait monitors: the landscape box (height * ratio) is wider than the screen, so size it
++    // from the width instead and let Content stack its columns
++    readonly property bool portrait: (screen?.height ?? 0) > (screen?.width ?? 0)
++    readonly property real boxWidth: portrait ? (screen?.width ?? 0) * 0.9 : (screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult * lockContent.Tokens.sizes.lock.ratio
++    readonly property real boxHeight: portrait ? (screen?.height ?? 0) * 0.8 : (screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult
++
++    contentItem.Config.screen: screen?.name ?? ""
++    contentItem.Tokens.screen: screen?.name ?? ""
+ 
+     color: "transparent"
+ 
+@@ -145,12 +151,12 @@ WlSessionLockSurface {
+                 Anim {
+                     target: lockContent
+                     property: "implicitWidth"
+-                    to: (root.screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult * lockContent.Tokens.sizes.lock.ratio
++                    to: root.boxWidth
+                 }
+                 Anim {
+                     target: lockContent
+                     property: "implicitHeight"
+-                    to: (root.screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult
++                    to: root.boxHeight
+                 }
+             }
+         }
+@@ -237,8 +243,8 @@ WlSessionLockSurface {
+             id: content
+ 
+             anchors.centerIn: parent
+-            width: (root.screen?.height ?? 0) * Tokens.sizes.lock.heightMult * Tokens.sizes.lock.ratio - Tokens.padding.extraLargeIncreased
+-            height: (root.screen?.height ?? 0) * Tokens.sizes.lock.heightMult - Tokens.padding.extraLargeIncreased
++            width: root.boxWidth - Tokens.padding.extraLargeIncreased
++            height: root.boxHeight - Tokens.padding.extraLargeIncreased
+ 
+             lock: root
+             opacity: 0
+diff --git a/modules/lock/center/StateMessage.qml b/modules/lock/center/StateMessage.qml
+index 48d78000..f46df627 100644
+--- a/modules/lock/center/StateMessage.qml
++++ b/modules/lock/center/StateMessage.qml
+@@ -69,29 +69,15 @@ Item {
+         return "";
+     }
+ 
++    // Always show the active layout (upstream only showed it when it differed from the default)
+     readonly property string stateMsg: {
+-        if (Hypr.kbLayout !== Hypr.defaultKbLayout) {
+-            if (Hypr.capsLock && Hypr.numLock)
+-                // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"
+-                return Tr.tr("Caps lock and Num lock are ON.\nKeyboard layout: %1").arg(Hypr.kbLayoutFull);
+-            if (Hypr.capsLock)
+-                // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"
+-                return Tr.tr("Caps lock is ON. Keyboard layout: %1").arg(Hypr.kbLayoutFull);
+-            if (Hypr.numLock)
+-                // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"
+-                return Tr.tr("Num lock is ON. Keyboard layout: %1").arg(Hypr.kbLayoutFull);
+-            // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"
+-            return Tr.tr("Keyboard layout: %1").arg(Hypr.kbLayoutFull);
+-        }
+-
++        // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"
++        const layout = Tr.tr("Keyboard layout: %1").arg(Hypr.kbLayoutFull);
+         if (Hypr.capsLock && Hypr.numLock)
+-            return Tr.tr("Caps lock and Num lock are ON.");
++            return Tr.tr("Caps lock and Num lock are ON.") + "\n" + layout;
+         if (Hypr.capsLock)
+-            return Tr.tr("Caps lock is ON.");
+-        if (Hypr.numLock)
+-            return Tr.tr("Num lock is ON.");
+-
+-        return "";
++            return Tr.tr("Caps lock is ON.") + "\n" + layout;
++        return layout;
+     }
+ 
+     property bool stateMsgShouldBeVisible
+@@ -120,7 +106,12 @@ Item {
+         }
+     }
+ 
+-    onStateMsgChanged: {
++    // Also apply on creation: onStateMsgChanged doesn't fire for the initial value,
++    // so the layout line stayed hidden until something changed.
++    Component.onCompleted: applyStateMsg()
++    onStateMsgChanged: applyStateMsg()
++
++    function applyStateMsg(): void {
+         if (stateMsg) {
+             if (stateMessage.opacity > 0) {
+                 stateMessage.animate = true;
+diff --git a/modules/session/Content.qml b/modules/session/Content.qml
+index 418560c1..51fdea75 100644
+--- a/modules/session/Content.qml
++++ b/modules/session/Content.qml
+@@ -72,6 +72,16 @@ Column {
+         command: Config.session.commands.hibernate
+ 
+         KeyNavigation.up: shutdown
++        KeyNavigation.down: suspend
++    }
++
++    SessionButton {
++        id: suspend
++
++        icon: "bedtime"
++        command: ["systemctl", "suspend"]
++
++        KeyNavigation.up: hibernate
+         KeyNavigation.down: reboot
+     }
+ 
+@@ -81,7 +91,7 @@ Column {
+         icon: Config.session.icons.reboot
+         command: Config.session.commands.reboot
+ 
+-        KeyNavigation.up: hibernate
++        KeyNavigation.up: suspend
+     }
+ 
+     component SessionButton: IconButton {

@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 # Build & install caelestia-shell + deps on Fedora 44.
-# Everything is pinned; quickshell/m3shapes/cli follow caelestia-shell's flake.lock.
+# Everything is pinned; quickshell/m3shapes/lib/cli follow caelestia-shell's flake.lock.
 # Move to a newer caelestia with ./update-caelestia.sh (checks patches first), not by editing refs.
 set -euo pipefail
 
 QS_REV=9b0f339b19057f4731bf3b48293307d7ef241671       # quickshell
 M3_REV=32ad9ce328bb77ed349b40a3be10ee9ea610b8ab       # qt6-m3shapes
-CLI_REV=679af941c03f1899d017964c654f57d71cec47e5      # caelestia-cli
-SHELL_REF=4b1dae84b1b3b28bf486776ba30c1c1ec74fb64d    # caelestia-shell (bump with ./update-caelestia.sh)
+CLI_REV=979a5e79299cbd4144f59435c1754093f85f9a8b      # caelestia-cli
+LIB_REV=4b30efa6a40e8e3268d3980a992ffa9aae1a880e      # caelestia-lib
+COLOURS_REV=f38b9185357d22bd1b63e7dd14c0c044c268c4cd  # m3colours
+FTXUI_REV=f921fad208912747c17d129a8ef75ec7624b6eec    # FTXUI v7.0.3
+SHELL_REF=ebe500dd4262158962ddde541511141b3214d284    # caelestia-shell (bump with ./update-caelestia.sh)
 
-BUILD=${BUILD:-$HOME/.cache/caelestia-build}
+case ${1:-} in
+    --check-patches) check_only=true ;;
+    "") check_only=false ;;
+    *) echo "Usage: $0 [--check-patches]" >&2; exit 2 ;;
+esac
+(( $# <= 1 )) || exit 2
+for tool in git jq; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool. Run sudo dnf install git jq first." >&2; exit 1; }
+done
+HERE=$(cd "$(dirname "$0")" && pwd)
+BUILD=$(realpath -m "${BUILD:-$HOME/.cache/caelestia-build}")
 mkdir -p "$BUILD"
 
 # finished steps leave a stamp; rerun skips them (rm $BUILD/*.done to force)
@@ -24,6 +37,30 @@ clone() { # url dir rev
     git -C "$2" checkout -q "$3"
 }
 
+# Fail before the first privileged command. Never modify the running source during a check.
+SRC=$BUILD/shell
+[[ -d $SRC/.git ]] || git clone https://github.com/caelestia-dots/shell "$SRC"
+git -C "$SRC" cat-file -e "$SHELL_REF^{commit}" 2>/dev/null || git -C "$SRC" fetch --tags origin
+STAGE=$(mktemp -d "$BUILD/shell-patched.XXXXXXXX")
+cleanup() { git -C "$SRC" worktree remove --force "$STAGE" || rmdir "$STAGE"; }
+git -C "$SRC" worktree add -q --detach "$STAGE" "$SHELL_REF"
+trap cleanup EXIT
+for p in "$HERE"/patches/caelestia/*.patch; do
+    echo "applying ${p##*/}"
+    git -C "$STAGE" apply "$p"
+done
+for pair in "quickshell:$QS_REV" "m3shapes:$M3_REV" "caelestia-lib:$LIB_REV" \
+            "m3colours:$COLOURS_REV" "caelestia-cli:$CLI_REV"; do
+    [[ $(jq -er --arg key "${pair%:*}" '.nodes[$key].locked.rev' "$STAGE/flake.lock") == "${pair#*:}" ]] || {
+        echo "Pin mismatch: ${pair%:*} in flake.lock" >&2
+        exit 1
+    }
+done
+if $check_only; then
+    step "All patches applied and dependency pins match ${SHELL_REF:0:8}"
+    exit 0
+fi
+
 step "dnf: build + runtime deps"
 # screen recorder used by `caelestia record` / utilities panel (not in Fedora or RPM Fusion)
 sudo dnf copr enable -y lezetho/gpu-screen-recorder
@@ -32,12 +69,13 @@ if lspci | grep -qi 'VGA.*Intel' && rpm -q libva-intel-media-driver >/dev/null 2
     sudo dnf swap -y libva-intel-media-driver intel-media-driver --allowerasing
 fi
 sudo dnf install -y \
-    gcc-c++ cmake ninja-build meson pkgconf-pkg-config git autoconf-archive \
+    rsync jq psmisc cargo gcc-c++ cmake ninja-build meson pkgconf-pkg-config git autoconf-archive \
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel \
     qt6-qtwayland-devel qt6-qtsvg-devel qt6-qtmultimedia-devel qt6-qtimageformats qt6-qt5compat \
     spirv-tools cli11-devel wayland-devel wayland-protocols-devel libdrm-devel mesa-libgbm-devel \
     jemalloc-devel pam-devel polkit-devel glib2-devel pipewire-devel libxcb-devel \
-    aubio-devel libqalculate-devel fftw-devel iniparser-devel \
+    tomlplusplus-devel 'pkgconfig(libavcodec)' 'pkgconfig(libavformat)' 'pkgconfig(libavutil)' 'pkgconfig(libswscale)' \
+    xdg-utils aubio-devel libqalculate-devel fftw-devel iniparser-devel \
     fish fuzzel grim slurp wl-clipboard cliphist libnotify dconf trash-cli \
     ddcutil brightnessctl lm_sensors lm_sensors-devel NetworkManager \
     google-rubik-fonts cascadia-code-nf-fonts cascadia-mono-nf-fonts \
@@ -59,15 +97,17 @@ sudo ldconfig
 mark libcava
 fi
 
+# Quickshell uses Qt private headers and must be rebuilt even on patch-level Qt updates.
+QT_VERSION=$(pkg-config --modversion Qt6Core)
 step "quickshell @ ${QS_REV:0:8}"
-if ! done_or "quickshell-${QS_REV:0:8}"; then
+if ! done_or "quickshell-${QS_REV:0:8}-qt$QT_VERSION"; then
 clone https://git.outfoxxed.me/quickshell/quickshell "$BUILD/quickshell" "$QS_REV"
 cmake -S "$BUILD/quickshell" -B "$BUILD/quickshell/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
     -DCRASH_HANDLER=OFF -DDISTRIBUTOR="fedora-local"
 cmake --build "$BUILD/quickshell/build"
 sudo cmake --install "$BUILD/quickshell/build"
-mark "quickshell-${QS_REV:0:8}"
+mark "quickshell-${QS_REV:0:8}-qt$QT_VERSION"
 fi
 
 step "qt6-m3shapes @ ${M3_REV:0:8}"
@@ -82,38 +122,66 @@ sudo cmake --install "$BUILD/m3shapes/build"
 mark "m3shapes-${M3_REV:0:8}"
 fi
 
-step "caelestia-shell @ $SHELL_REF"
-# Patches go onto a clean worktree of the pin, then only files whose content changed are synced into
-# the build tree: unchanged sources keep their mtime and ninja skips them. (reset --hard + re-apply
-# touched every patched file, so each run recompiled e.g. the whole Services module's moc.)
-SRC=$BUILD/shell
-STAGE=$BUILD/shell-patched
-[[ -d $SRC/.git ]] || git clone https://github.com/caelestia-dots/shell "$SRC"
-git -C "$SRC" fetch --tags origin
-git -C "$SRC" worktree remove --force "$STAGE" 2>/dev/null || rm -rf "$STAGE"
-git -C "$SRC" worktree prune
-git -C "$SRC" worktree add -q --detach "$STAGE" "$SHELL_REF"
-for p in "$(dirname "$0")"/patches/caelestia/*.patch; do
-    [[ -e $p ]] || continue
-    echo "applying $(basename "$p")"
-    git -C "$STAGE" apply "$(realpath "$p")" || {
-        echo "patch $(basename "$p") no longer applies; installed shell left untouched" >&2
-        git -C "$SRC" worktree remove --force "$STAGE"
-        exit 1
-    }
-done
-rsync -rlpc --delete --exclude=/.git --exclude=/build "$STAGE/" "$SRC/"
-git -C "$SRC" reset -q "$SHELL_REF" # HEAD + index at the pin, the working tree keeps the patches
-git -C "$SRC" worktree remove --force "$STAGE"
-cmake -S "$BUILD/shell" -B "$BUILD/shell/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DINSTALL_LIBDIR=lib/caelestia -DINSTALL_QMLDIR=lib64/qt6/qml \
-    -DINSTALL_QSCONFDIR=/etc/xdg/quickshell/caelestia
-cmake --build "$BUILD/shell/build"
-sudo cmake --install "$BUILD/shell/build"
+step "FTXUI @ ${FTXUI_REV:0:8} (private static build for CLI)"
+FT_PREFIX=$BUILD/ftxui-prefix-$FTXUI_REV
+clone https://github.com/ArthurSonzogni/FTXUI.git "$BUILD/ftxui" "$FTXUI_REV"
+cmake -S "$BUILD/ftxui" -B "$BUILD/ftxui/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$FT_PREFIX" -DBUILD_SHARED_LIBS=OFF
+cmake --build "$BUILD/ftxui/build"
+cmake --install "$BUILD/ftxui/build"
 
-step "caelestia-cli @ ${CLI_REV:0:8} (uv tool)"
-uv tool install --force --python 3.14 "git+https://github.com/caelestia-dots/cli@${CLI_REV}"
+step "caelestia-lib @ ${LIB_REV:0:8}"
+clone https://github.com/soramanew/m3colours.git "$BUILD/m3colours" "$COLOURS_REV"
+clone https://github.com/caelestia-dots/lib.git "$BUILD/lib" "$LIB_REV"
+common=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+        -DCMAKE_INSTALL_LIBDIR=lib64 -DDISTRIBUTOR=fedora-local)
+cmake -S "$BUILD/lib" -B "$BUILD/lib/build" "${common[@]}" \
+    -DINSTALL_SUDOERS=OFF -DFETCHCONTENT_SOURCE_DIR_M3COLOURS="$BUILD/m3colours" -DINSTALL_QMLDIR=lib64/qt6/qml
+cmake --build "$BUILD/lib/build"
+sudo cmake --install "$BUILD/lib/build"
+sudo ldconfig
+
+step "caelestia-cli @ ${CLI_REV:0:8}"
+clone https://github.com/caelestia-dots/cli.git "$BUILD/cli" "$CLI_REV"
+cmake -S "$BUILD/cli" -B "$BUILD/cli/build" "${common[@]}" -DCMAKE_PREFIX_PATH="$FT_PREFIX"
+cmake --build "$BUILD/cli/build"
+
+step "caelestia-shell @ ${SHELL_REF:0:8}"
+# Keep the persistent source tree for incremental builds. Only sync after preflight.
+rsync -rlpc --delete --exclude=/.git --exclude=/build "$STAGE/" "$SRC/"
+git -C "$SRC" reset -q "$SHELL_REF"
+cmake -S "$SRC" -B "$SRC/build" "${common[@]}" \
+    -DINSTALL_QMLDIR=lib64/qt6/qml -DINSTALL_QSCONFDIR=/etc/xdg/quickshell/caelestia
+cmake --build "$SRC/build"
+sudo cmake --install "$BUILD/cli/build"
+# CMake install leaves deleted QML singletons behind. They shadow the new C++ types.
+shell_dir=/etc/xdg/quickshell/caelestia
+if [[ -f $shell_dir/services/Recorder.qml || -f $shell_dir/services/Wallpapers.qml ]]; then
+    sudo mkdir -p /var/backups
+    backup=$(sudo mktemp -d /var/backups/caelestia-XXXXXXXX)
+    echo "Backing up the previous shell in $backup"
+    sudo mv -- "$shell_dir" "$backup/shell"
+    if ! sudo cmake --install "$SRC/build"; then
+        if [[ -e $shell_dir ]]; then sudo mv -- "$shell_dir" "$backup/incomplete"; fi
+        sudo mv -- "$backup/shell" "$shell_dir"
+        exit 1
+    fi
+else
+    sudo cmake --install "$SRC/build"
+fi
+sudo install -Dm644 "$BUILD/lib/src/theme/data/qt.colors" /usr/share/caelestia/qt.colors
+
+# Keep the old uv environment for rollback, but do not let its launcher shadow /usr/bin.
+legacy=$HOME/.local/bin/caelestia
+if [[ -L $legacy && $(readlink -f "$legacy") == */uv/tools/caelestia/bin/caelestia ]]; then
+    mv -- "$legacy" "$legacy.uv-$(date +%Y%m%d-%H%M%S)"
+fi
+hash -r
+if [[ ! $(command -v caelestia) -ef /usr/bin/caelestia ]]; then
+    echo "Another CLI shadows /usr/bin/caelestia: $(command -v caelestia)" >&2
+    exit 1
+fi
+"$HERE/caelestia/migrate-config.sh"
 
 step "screen OCR (RapidOCR venv for scripts/screen-ocr, used by the area picker's OCR mode)"
 # tesseract misread small light-on-dark screen text ("https://www" -> "nttp:/Avww"); ~360 MB, no sudo
@@ -162,5 +230,5 @@ else
 fi
 
 
-step "done"
+step "done — deploy the matching Hyprland files with ./deploy-lua.sh before restarting"
 command -v qs caelestia

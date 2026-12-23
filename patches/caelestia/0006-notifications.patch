@@ -1,0 +1,349 @@
+diff --git a/components/widgets/notifs/NotifGroupCard.qml b/components/widgets/notifs/NotifGroupCard.qml
+index 3a92ae82..3f6f5cc9 100644
+--- a/components/widgets/notifs/NotifGroupCard.qml
++++ b/components/widgets/notifs/NotifGroupCard.qml
+@@ -10,6 +10,8 @@ import qs.components
+ StyledRect {
+     id: root
+ 
++    property bool popup: false
++    signal hideRequested
+     required property NotifGroup group
+     required property Flickable container
+     required property bool expanded
+@@ -86,6 +88,8 @@ StyledRect {
+ 
+                 anchors.left: parent.left
+                 anchors.right: parent.right
++                popup: root.popup
++                onHideRequested: root.hideRequested()
+                 appName: root.group.appName
+                 single: root.single
+                 timeStr: root.notifs[0]?.timeStr ?? ""
+diff --git a/components/widgets/notifs/NotifGroupHeader.qml b/components/widgets/notifs/NotifGroupHeader.qml
+index 903a3efe..abafd3f0 100644
+--- a/components/widgets/notifs/NotifGroupHeader.qml
++++ b/components/widgets/notifs/NotifGroupHeader.qml
+@@ -8,6 +8,8 @@ import qs.components
+ Item {
+     id: root
+ 
++    property bool popup: false
++    signal hideRequested
+     required property string appName
+     required property bool single
+     required property string timeStr
+@@ -61,6 +63,31 @@ Item {
+         font: Tokens.font.body.small
+     }
+ 
++    StyledRect {
++        id: closeButton
++
++        anchors.right: parent.right
++        anchors.verticalCenter: parent.verticalCenter
++        visible: root.popup
++        implicitWidth: visible ? pill.implicitHeight : 0
++        implicitHeight: implicitWidth
++        radius: Tokens.rounding.full
++        color: "transparent"
++
++        MaterialIcon {
++            anchors.centerIn: parent
++            text: "close"
++            color: root.expandBtnTextColour
++            fontStyle: Tokens.font.icon.small
++        }
++
++        StateLayer {
++            color: root.expandBtnTextColour
++            Accessible.name: Tr.tr("Hide notification")
++            onClicked: root.hideRequested()
++        }
++    }
++
+     StyledRect {
+         id: pill
+ 
+@@ -68,7 +95,8 @@ Item {
+         property real countSpan: root.single ? 0 : groupCount.implicitWidth + Tokens.spacing.extraSmall
+         property real iconInset: root.single ? 0 : Tokens.padding.extraSmall / 2
+ 
+-        anchors.right: parent.right
++        anchors.right: closeButton.left
++        anchors.rightMargin: root.popup ? Tokens.spacing.extraSmall : 0
+         anchors.verticalCenter: parent.verticalCenter
+ 
+         implicitWidth: horizontalPadding + countSpan + (root.expandable ? expandIcon.implicitWidth : 0)
+diff --git a/components/widgets/notifs/NotifGroupList.qml b/components/widgets/notifs/NotifGroupList.qml
+index 49aaaa2e..39f75499 100644
+--- a/components/widgets/notifs/NotifGroupList.qml
++++ b/components/widgets/notifs/NotifGroupList.qml
+@@ -6,6 +6,7 @@ import Caelestia
+ import Caelestia.Components
+ import Caelestia.Config
+ import Caelestia.Models
++import qs.services
+ import qs.components
+ 
+ LazyListView {
+@@ -82,7 +83,7 @@ LazyListView {
+             onDismissed: modelData.dismiss()
+             onClicked: event => {
+                 if (GlobalConfig.notifs.actionOnClick && event.button === Qt.LeftButton && !dragged)
+-                    modelData.invokeDefaultAction();
++                    Notifs.activate(modelData);
+             }
+ 
+             Connections {
+diff --git a/components/widgets/notifs/NotifItem.qml b/components/widgets/notifs/NotifItem.qml
+index ab677836..a736eb68 100644
+--- a/components/widgets/notifs/NotifItem.qml
++++ b/components/widgets/notifs/NotifItem.qml
+@@ -6,6 +6,7 @@ import Caelestia.Config
+ import Caelestia.I18n
+ import Caelestia.Models
+ import Caelestia.Scheme
++import qs.utils
+ import qs.components
+ 
+ StyledRect {
+@@ -129,7 +130,7 @@ StyledRect {
+         sourceComponent: StyledText {
+             animate: root.ready
+             textFormat: Text.MarkdownText
+-            text: root.modelData.body.replace(/\n/g, " ")
++            text: Strings.stripMarkup(root.modelData?.body ?? "").replace(/\n/g, " ")
+             color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+             elide: Text.ElideRight
+         }
+@@ -221,7 +222,7 @@ StyledRect {
+             Layout.fillWidth: true
+             animate: root.ready
+             textFormat: Text.MarkdownText
+-            text: root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
++            text: Strings.htmlToMarkdown(root.modelData?.body ?? "").replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
+             color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+             wrapMode: Text.WordWrap
+ 
+diff --git a/modules/notifications/Content.qml b/modules/notifications/Content.qml
+index 58d58085..b2c79711 100644
+--- a/modules/notifications/Content.qml
++++ b/modules/notifications/Content.qml
+@@ -6,6 +6,7 @@ import Quickshell.Widgets
+ import Caelestia
+ import Caelestia.Components
+ import Caelestia.Config
++import Caelestia.Scheme
+ import Caelestia.Models
+ import qs.components
+ import qs.components.containers
+@@ -60,6 +61,7 @@ Item {
+     NotifPopups {
+         id: popups
+ 
++        accepting: !Hypr.focusedMonitor || Hypr.focusedMonitor.name === (root.QsWindow.window as QsWindow)?.screen?.name
+         store: Notifs.store
+         fullscreen: root.fullscreen
+     }
+@@ -206,18 +208,40 @@ Item {
+                 onDismissed: wrapper.forEachPopup(n => n.dismiss())
+                 onClicked: event => {
+                     if (GlobalConfig.notifs.actionOnClick && event.button === Qt.LeftButton && !dragged && card.single)
+-                        card.notifs[0].invokeDefaultAction();
++                        Notifs.activate(card.notifs[0]);
+                 }
+ 
+                 NotifGroupCard {
+                     id: card
+ 
++                    popup: true
++                    onHideRequested: wrapper.forEachPopup(n => popups.dismiss(n))
+                     group: wrapper.modelData
+                     container: view
+                     expanded: wrapper.expanded
+                     onRequestExpand: expand => wrapper.expanded = expand
+                     onSwiped: notif => popups.dismiss(notif)
+                     onLinkActivated: notif => popups.dismiss(notif)
++
++                    Rectangle {
++                        id: expiry
++                        anchors.bottom: parent.bottom
++                        anchors.horizontalCenter: parent.horizontalCenter
++                        height: 2
++                        radius: height / 2
++                        color: Colours.palette.primary
++                        opacity: 0.72
++                        width: Math.max(0, card.width - 2 * card.radius) * fraction
++                        property real fraction: 0
++
++                        Timer {
++                            interval: 50
++                            triggeredOnStart: true
++                            running: GlobalConfig.notifs.expire && !wrapper.holding && wrapper.enabled && card.notifs.length > 0
++                            repeat: true
++                            onTriggered: expiry.fraction = popups.fractionLeft(card.notifs[0])
++                        }
++                    }
+                 }
+             }
+         }
+diff --git a/plugin/src/Caelestia/Models/notifpopups.cpp b/plugin/src/Caelestia/Models/notifpopups.cpp
+index 3aab3228..2c7f5abb 100644
+--- a/plugin/src/Caelestia/Models/notifpopups.cpp
++++ b/plugin/src/Caelestia/Models/notifpopups.cpp
+@@ -55,6 +55,15 @@ QQmlListProperty<NotifGroup> NotifPopups::groups() {
+     return m_groups.qmlList();
+ }
+ 
++double NotifPopups::fractionLeft(NotifData* notif) const {
++    const auto it = m_popups.constFind(notif);
++    if (it == m_popups.cend() || it->duration <= 0)
++        return 0;
++
++    const auto left = it->timer->isActive() ? it->timer->remainingTime() : it->remaining;
++    return qBound(0., static_cast<double>(left) / it->duration, 1.);
++}
++
+ void NotifPopups::hold(NotifData* notif) {
+     const auto it = m_popups.find(notif);
+     if (it == m_popups.end() || !it->timer->isActive())
+@@ -78,6 +87,10 @@ void NotifPopups::dismiss(NotifData* notif) {
+ }
+ 
+ void NotifPopups::offer(NotifData* notif) {
++    // Latch the destination on arrival. Existing popups stay put when focus moves.
++    if (!m_accepting)
++        return;
++
+     const auto* const cfg = config::ConfigSingleton::instance()->notifs();
+     if (m_fullscreen && cfg->fullscreen() == config::NotifsFullscreen::Off)
+         return;
+@@ -96,7 +109,9 @@ void NotifPopups::offer(NotifData* notif) {
+         return;
+ 
+     const auto useFullscreenTimeout = m_fullscreen && !notif->hasCustomTimeout();
+-    timer->start(useFullscreenTimeout ? cfg->fullscreenExpireTimeout() : notif->expireTimeout());
++    const int duration = useFullscreenTimeout ? cfg->fullscreenExpireTimeout() : notif->expireTimeout();
++    m_popups[notif].duration = duration;
++    timer->start(duration);
+ }
+ 
+ void NotifPopups::close(NotifData* notif) {
+diff --git a/plugin/src/Caelestia/Models/notifpopups.hpp b/plugin/src/Caelestia/Models/notifpopups.hpp
+index caff0d2c..3cf2c758 100644
+--- a/plugin/src/Caelestia/Models/notifpopups.hpp
++++ b/plugin/src/Caelestia/Models/notifpopups.hpp
+@@ -18,6 +18,7 @@ class NotifPopups : public QObject {
+     QML_ELEMENT
+ 
+     Q_PROPERTY(caelestia::shell::models::NotifStore* store READ store WRITE setStore NOTIFY storeChanged)
++    Q_PROPERTY(bool accepting MEMBER m_accepting)
+     Q_PROPERTY(bool fullscreen READ fullscreen WRITE setFullscreen NOTIFY fullscreenChanged)
+     Q_PROPERTY(QQmlListProperty<caelestia::shell::models::NotifGroup> groups READ groups NOTIFY groupsChanged)
+ 
+@@ -33,6 +34,7 @@ public:
+ 
+     [[nodiscard]] QQmlListProperty<NotifGroup> groups();
+ 
++    Q_INVOKABLE double fractionLeft(caelestia::shell::models::NotifData* notif) const;
+     Q_INVOKABLE void hold(caelestia::shell::models::NotifData* notif);
+     Q_INVOKABLE void release(caelestia::shell::models::NotifData* notif);
+     Q_INVOKABLE void dismiss(caelestia::shell::models::NotifData* notif);
+@@ -45,10 +47,12 @@ signals:
+ private:
+     struct Popup {
+         QTimer* timer = nullptr;
++        int duration = 0;
+         int remaining = -1;
+     };
+ 
+     NotifStore* m_store = nullptr;
++    bool m_accepting = true;
+     bool m_fullscreen = false;
+     NotifGroupIndex m_groups;
+     QHash<NotifData*, Popup> m_popups;
+diff --git a/services/Notifs.qml b/services/Notifs.qml
+index ea395e1a..6f8856fa 100644
+--- a/services/Notifs.qml
++++ b/services/Notifs.qml
+@@ -19,6 +19,18 @@ Singleton {
+     readonly property alias list: store.notifs
+     readonly property alias groups: store.groups
+ 
++    function activate(notif: NotifData): void {
++        if (!notif || !notif.actions.length)
++            return;
++        const desktop = notif.hints["desktop-entry"];
++        notif.invokeDefaultAction();
++        if (!desktop)
++            return;
++        const client = Hypr.toplevels.values.find(t => t.lastIpcObject?.class === desktop);
++        if (client?.lastIpcObject?.address)
++            Hypr.dispatch(`hl.dsp.focus({ window = ${Hypr.luaString("address:" + client.lastIpcObject.address)} })`);
++    }
++
+     function hasFullscreen(): bool {
+         for (const monitor of Hypr.monitors.values) {
+             if (monitor?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1))
+@@ -61,7 +73,11 @@ Singleton {
+         persistenceSupported: true
+         extraHints: ["x-caelestia-actions"]
+ 
+-        onNotification: notif => store.add(notif, root.shouldShowPopup())
++        onNotification: notif => {
++            if (notif.appName === "KDE Connect" && notif.summary === "Telegram" && Hypr.toplevels.values.some(t => t.lastIpcObject?.class === "org.telegram.desktop"))
++                return;
++            store.add(notif, root.shouldShowPopup());
++        }
+     }
+ 
+     // qmllint disable unresolved-type
+diff --git a/utils/Strings.qml b/utils/Strings.qml
+index d2d245a8..d8225175 100644
+--- a/utils/Strings.qml
++++ b/utils/Strings.qml
+@@ -6,6 +6,29 @@ import Caelestia.I18n
+ Singleton {
+     property var _regexCache: ({})
+ 
++    // Notification bodies may contain the small HTML subset from the
++    // freedesktop spec (b, i, u, a, img). That is fine wherever the text is
++    // rendered in full, but where it gets elided or truncated the markup is cut
++    // in half and Qt shows it verbatim - e.g. the <a href> Chrome puts in the
++    // body of web notifications. Those places need the text only.
++    function hasMarkup(text: string): bool {
++        return /<[a-z!\/][^>]*>/i.test(text);
++    }
++
++    function stripMarkup(text: string): string {
++        if (!hasMarkup(text))
++            return text;
++        return text.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&(?:nbsp|#160);/gi, " ").replace(/&(?:quot|#34);/gi, '"').replace(/&(?:apos|#39);/gi, "'").replace(/&(?:lt|#60);/gi, "<").replace(/&(?:gt|#62);/gi, ">").replace(/&(?:amp|#38);/gi, "&").replace(/[ \t]+/g, " ").trim();
++    }
++
++    // Markdown has no <b>/<i>/<a>: Qt shows them verbatim, so translate the
++    // freedesktop subset (KDE Connect forwards Telegram titles as <b>..</b>).
++    function htmlToMarkdown(text: string): string {
++        if (!hasMarkup(text))
++            return text;
++        return text.replace(/<br\s*\/?>/gi, "\n").replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, "**$2**").replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, "*$2*").replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, "[$2]($1)").replace(/<\/?(u|p|span|small|big)[^>]*>/gi, "").replace(/&(?:nbsp|#160);/gi, " ").replace(/&(?:quot|#34);/gi, '"').replace(/&(?:apos|#39);/gi, "'").replace(/&(?:lt|#60);/gi, "<").replace(/&(?:gt|#62);/gi, ">").replace(/&(?:amp|#38);/gi, "&");
++    }
++
+     function percent(value: int): string {
+         // TRANSLATORS: %1 = a number
+         return Tr.tr("%1%").arg(value);
+diff --git a/plugin/src/Caelestia/Models/notifdata.cpp b/plugin/src/Caelestia/Models/notifdata.cpp
+index 16453743..bab87362 100644
+--- a/plugin/src/Caelestia/Models/notifdata.cpp
++++ b/plugin/src/Caelestia/Models/notifdata.cpp
+@@ -284,7 +284,8 @@ void NotifData::syncFromBacker() {
+         dirty = true;
+         emit progressChanged();
+     }
+-    if (const auto timeout = static_cast<int>(m_backer->property("expireTimeout").toReal() * 1000); timeout > 0) {
++    // QuickShell 9b0f339 passes the D-Bus timeout through in milliseconds.
++    if (const auto timeout = m_backer->property("expireTimeout").toInt(); timeout > 0) {
+         m_hasCustomTimeout = true;
+         if (assign(m_expireTimeout, timeout)) {
+             dirty = true;

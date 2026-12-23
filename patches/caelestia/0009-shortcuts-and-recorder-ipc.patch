@@ -1,0 +1,105 @@
+diff --git a/daemons/Shortcuts.qml b/daemons/Shortcuts.qml
+index 296b2bbd..775a2189 100644
+--- a/daemons/Shortcuts.qml
++++ b/daemons/Shortcuts.qml
+@@ -1,4 +1,5 @@
+ import QtQuick
++import Caelestia.Services
+ import Quickshell
+ import Caelestia
+ import Caelestia.Config
+@@ -7,6 +8,7 @@ import Caelestia.State
+ import qs.components.misc
+ import qs.services
+ import qs.modules.nexus
++import qs.modules.overlays
+ 
+ Scope {
+     id: root
+@@ -14,6 +16,71 @@ Scope {
+     property bool launcherInterrupted
+     readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor)
+ 
++    CaptureOverlay {
++        id: picker
++
++        property string mode
++
++        function start(action: string): void {
++            if (open || contentOpacity > 0)
++                return;
++            mode = action;
++            annotate = false;
++            region = Qt.rect(0, 0, 0, 0);
++            open = true;
++        }
++
++        function finish(path: string): void {
++            Quickshell.execDetached(["bash", Quickshell.shellPath("assets/capture-action.sh"), mode, path]);
++        }
++
++        retryOnFailure: true
++        onSaved: path => finish(path)
++        onCopied: path => finish(path)
++        onUnsupported: Toaster.toast("Screen capture unavailable", "Check Wayland capture support", "screenshot", Toast.Error)
++    }
++
++    InternalIpc.Handler {
++        target: "picker"
++        function openFreezeClip(): void { picker.start("save"); }
++    }
++
++    CustomShortcut {
++        name: "screenshotFreezeClip"
++        description: "Save and copy an area"
++        onPressed: picker.start("save")
++    }
++
++    CustomShortcut {
++        name: "ocr"
++        description: "Copy text from an area"
++        onPressed: picker.start("ocr")
++    }
++
++    CustomShortcut {
++        name: "qr"
++        description: "Read a QR code from an area"
++        onPressed: picker.start("qr")
++    }
++
++    InternalIpc.Handler {
++        target: "recorder"
++
++        function toggle(mode: string): void {
++            if (Recorder.starting || Recorder.stopping)
++                return;
++            if (Recorder.running)
++                Recorder.stopRecording();
++            else if (["area", "monitor", "areaSound", "monitorSound"].includes(mode))
++                Recorder.startRecording(mode.startsWith("area"), mode.endsWith("Sound"));
++        }
++
++        function pause(): void {
++            if (Recorder.running && !Recorder.stopping)
++                Recorder.togglePause();
++        }
++    }
++
+     // qmllint disable unresolved-type
+     CustomShortcut {
+         // qmllint enable unresolved-type
+@@ -113,6 +180,14 @@ Scope {
+     }
+ 
+     InternalIpc.Handler {
++        function openLauncher(text: string): void {
++            if (root.hasFullscreen)
++                return;
++            const screenState = ShellState.forActive();
++            screenState.launcherPreset = text;
++            screenState.launcher = true;
++        }
++
+         function toggle(drawer: string): void {
+             if (list().split("\n").includes(drawer)) {
+                 if (root.hasFullscreen && ["launcher", "session", "dashboard"].includes(drawer))

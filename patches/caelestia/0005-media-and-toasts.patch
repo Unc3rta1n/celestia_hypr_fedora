@@ -1,0 +1,528 @@
+diff --git a/modules/dashboard/media/LyricList.qml b/modules/dashboard/media/LyricList.qml
+index dc58be11..1a28408c 100644
+--- a/modules/dashboard/media/LyricList.qml
++++ b/modules/dashboard/media/LyricList.qml
+@@ -26,7 +26,11 @@ Item {
+     }
+ 
+     readonly property real fadeAmount: 0.1
+-    property list<string> lyricList: Lyrics.lyrics
++    // Fallback when LRCLIB has nothing: plain (untimed) lyrics from the Yandex Music catalogue.
++    readonly property var yandexLyrics: !Lyrics.loading && !Lyrics.hasLyrics ? Players.getLyrics(Players.active) : ""
++    readonly property list<string> yandexLines: yandexLyrics ? yandexLyrics.split("\n").filter(l => l.trim()) : []
++    readonly property bool useYandex: yandexLines.length > 0
++    property list<string> lyricList: useYandex ? yandexLines : Lyrics.lyrics
+ 
+     layer.enabled: true
+     layer.effect: Mask {
+@@ -64,9 +68,9 @@ Item {
+     }
+ 
+     state: {
+-        if (Lyrics.hasLyrics)
++        if (Lyrics.hasLyrics || useYandex)
+             return "hasLyrics";
+-        if (Lyrics.loading)
++        if (Lyrics.loading || yandexLyrics === undefined)
+             return "loading";
+         return "noLyrics";
+     }
+@@ -233,7 +237,7 @@ Item {
+         Component.onCompleted: {
+             currentIndex = Qt.binding(() => {
+                 model; // Force update when lyrics change
+-                return Lyrics.indexForTime(Players.active?.position ?? 0);
++                return root.useYandex ? -1 : Lyrics.indexForTime(Players.active?.position ?? 0);
+             });
+             positionViewAtIndex(currentIndex, ListView.Center);
+         }
+@@ -287,7 +291,7 @@ Item {
+                 hoverEnabled: true
+                 onClicked: {
+                     const p = Players.active;
+-                    if (p)
++                    if (p && !root.useYandex)
+                         p.position = Lyrics.timeForIndex(lyric.index);
+                 }
+             }
+diff --git a/modules/drawers/Panels.qml b/modules/drawers/Panels.qml
+index 214e6d58..849e32ac 100644
+--- a/modules/drawers/Panels.qml
++++ b/modules/drawers/Panels.qml
+@@ -139,6 +139,8 @@ Item {
+     Toasts.Toasts {
+         id: toasts
+ 
++        screen: root.screen
++
+         anchors.bottom: sidebar.visible ? parent.bottom : utilities.top
+         anchors.right: sidebar.left
+         anchors.margins: Tokens.padding.medium
+diff --git a/modules/utilities/toasts/ToastItem.qml b/modules/utilities/toasts/ToastItem.qml
+index 34653d29..66b601f2 100644
+--- a/modules/utilities/toasts/ToastItem.qml
++++ b/modules/utilities/toasts/ToastItem.qml
+@@ -1,5 +1,7 @@
+ import QtQuick
++import qs.services
+ import QtQuick.Layouts
++import Quickshell.Widgets
+ import Caelestia
+ import Caelestia.Config
+ import Caelestia.I18n
+@@ -11,10 +13,16 @@ StyledRect {
+     id: root
+ 
+     required property Toast modelData
++    // The now-playing icon carries its track and fallback; resolve the latest cover reactively.
++    readonly property string icon: Players.getToastIcon(modelData.icon)
++    readonly property bool hasCover: /^(file|https?):\/\//.test(root.icon)
++    // keyboard layout and now-playing toasts: one line without the title, sized to its text
++    readonly property bool compact: root.icon === "keyboard" || root.icon === "music_note" || hasCover
+ 
+-    anchors.left: parent.left
++    anchors.left: compact ? undefined : parent.left
+     anchors.right: parent.right
+-    implicitHeight: layout.implicitHeight + Tokens.padding.large
++    implicitWidth: layout.implicitWidth + Tokens.padding.medium * 2
++    implicitHeight: layout.implicitHeight + (compact ? Tokens.padding.small * 2 : Tokens.padding.large)
+ 
+     radius: Tokens.rounding.large
+     color: {
+@@ -51,10 +59,10 @@ StyledRect {
+         id: layout
+ 
+         anchors.fill: parent
+-        anchors.margins: Tokens.padding.small
++        anchors.margins: root.compact ? 0 : Tokens.padding.small
+         anchors.leftMargin: Tokens.padding.medium
+         anchors.rightMargin: Tokens.padding.medium
+-        spacing: Tokens.spacing.medium
++        spacing: root.compact ? Tokens.spacing.small : Tokens.spacing.medium
+ 
+         StyledRect {
+             radius: Tokens.rounding.large
+@@ -69,13 +77,32 @@ StyledRect {
+             }
+ 
+             implicitWidth: implicitHeight
+-            implicitHeight: icon.implicitHeight + Tokens.padding.large
++            implicitHeight: icon.implicitHeight + (root.compact ? Tokens.padding.small : Tokens.padding.large)
++            Layout.preferredHeight: root.hasCover && !root.compact ? implicitHeight * 1.3 : implicitHeight
++            Layout.preferredWidth: Layout.preferredHeight
++
++            ClippingRectangle {
++                anchors.fill: parent
++                radius: parent.radius
++                color: "transparent"
++                visible: root.hasCover
++
++                Image {
++                    anchors.fill: parent
++                    source: root.hasCover ? root.icon : ""
++                    fillMode: Image.PreserveAspectCrop
++                    asynchronous: true
++                    retainWhileLoading: true
++                }
++            }
+ 
+             MaterialIcon {
+                 id: icon
+ 
++                visible: !root.hasCover
++
+                 anchors.centerIn: parent
+-                text: root.modelData.icon
++                text: root.icon
+                 color: {
+                     if (root.modelData.type === Toast.Success)
+                         return Colours.palette.onSuccess;
+@@ -85,18 +112,19 @@ StyledRect {
+                         return Colours.palette.onError;
+                     return Colours.palette.onSurfaceVariant;
+                 }
+-                fontStyle: Tokens.font.icon.builders.large.scale(1.2).build()
++                fontStyle: root.compact ? Tokens.font.icon.builders.large.build() : Tokens.font.icon.builders.large.scale(1.2).build()
+             }
+         }
+ 
+         ColumnLayout {
+-            Layout.fillWidth: true
++            Layout.fillWidth: !root.compact
+             spacing: 0
+ 
+             StyledText {
+                 id: title
+ 
+                 Layout.fillWidth: true
++                visible: !root.compact
+                 text: Tr.trMarked(root.modelData.title)
+                 color: {
+                     if (root.modelData.type === Toast.Success)
+@@ -114,7 +142,11 @@ StyledRect {
+             StyledText {
+                 Layout.fillWidth: true
+                 textFormat: Text.StyledText
+-                text: Tr.trMarked(root.modelData.message)
++                text: {
++                    const msg = Tr.trMarked(root.modelData.message);
++                    // "Layout changed to: Russian" -> "Russian"
++                    return root.icon === "keyboard" ? msg.slice(msg.lastIndexOf(":") + 1).trim() : msg;
++                }
+                 color: {
+                     if (root.modelData.type === Toast.Success)
+                         return Colours.palette.onSuccessContainer;
+@@ -124,7 +156,8 @@ StyledRect {
+                         return Colours.palette.onErrorContainer;
+                     return Colours.palette.onSurface;
+                 }
+-                opacity: 0.8
++                opacity: root.compact ? 1 : 0.8
++                font: root.compact ? Tokens.font.title.small : Tokens.font.body.small
+                 elide: Text.ElideRight
+             }
+         }
+diff --git a/modules/utilities/toasts/Toasts.qml b/modules/utilities/toasts/Toasts.qml
+index 4f6cef18..577c52a4 100644
+--- a/modules/utilities/toasts/Toasts.qml
++++ b/modules/utilities/toasts/Toasts.qml
+@@ -10,9 +10,24 @@ import qs.services
+ Item {
+     id: root
+ 
++    required property ShellScreen screen
+     readonly property int spacing: Tokens.spacing.small
+     property bool flag
+ 
++    // Each toast belongs to the monitor focused when it appeared (no copies on every screen,
++    // no jumping when focus moves while it is shown). Lists are only appended to, never reassigned.
++    property var seenToasts: []
++    property var ownToasts: []
++
++    function isOwn(toast: Toast): bool {
++        if (!seenToasts.includes(toast)) {
++            seenToasts.push(toast);
++            if (Hypr.focusedMonitor?.name === screen?.name)
++                ownToasts.push(toast);
++        }
++        return ownToasts.includes(toast);
++    }
++
+     function shouldShowToast(toast: Toast): bool {
+         if (!Notifs.hasFullscreen())
+             return true;
+@@ -42,7 +57,7 @@ Item {
+                 const toasts = [];
+                 let count = 0;
+                 for (const toast of Toaster.toasts) {
+-                    if (!root.shouldShowToast(toast))
++                    if (!root.isOwn(toast) || !root.shouldShowToast(toast))
+                         continue;
+                     toasts.push(toast);
+                     if (!toast.closed) {
+@@ -67,8 +82,9 @@ Item {
+ 
+         readonly property bool previewHidden: {
+             let extraHidden = 0;
++            const shown = repeater.model.values; // this screen's toasts, not all of Toaster.toasts
+             for (let i = 0; i < index; i++)
+-                if (Toaster.toasts[i].closed)
++                if (shown[i].closed)
+                     extraHidden++;
+             return index >= Config.utilities.maxToasts + extraHidden;
+         }
+@@ -92,9 +108,10 @@ Item {
+             return y;
+         }
+ 
+-        anchors.left: parent.left
++        anchors.left: toastInner.compact ? undefined : parent.left
+         anchors.right: parent.right
+         anchors.bottom: parent.bottom
++        implicitWidth: toastInner.implicitWidth
+         implicitHeight: toastInner.implicitHeight
+ 
+         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+diff --git a/plugin/src/Caelestia/Services/hyprdevices.cpp b/plugin/src/Caelestia/Services/hyprdevices.cpp
+index a38aed23..bbd16d24 100644
+--- a/plugin/src/Caelestia/Services/hyprdevices.cpp
++++ b/plugin/src/Caelestia/Services/hyprdevices.cpp
+@@ -48,7 +48,8 @@ void toastKbLayout(const QString& layout) {
+ 
+     Toaster::instance()->toast(
+         // TRANSLATORS: %1 = an XKB keyboard layout name, e.g. English (US)
+-        mark(u"Keyboard layout changed"_s), mark(u"Layout changed to: %1"_s, { layout }), u"keyboard"_s);
++        mark(u"Keyboard layout changed"_s), mark(u"Layout changed to: %1"_s, { layout }), u"keyboard"_s,
++        Toast::Type::Info, 1000);
+ }
+ 
+ } // namespace
+diff --git a/services/Players.qml b/services/Players.qml
+index 54a43c9d..c5b7f6ce 100644
+--- a/services/Players.qml
++++ b/services/Players.qml
+@@ -12,11 +12,25 @@ Singleton {
+     id: root
+ 
+     readonly property list<MprisPlayer> list: Mpris.players.values
+-    readonly property MprisPlayer active: props.manualActive ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer) ?? list[0] ?? null
++    // A phone connected through KDE Connect exposes its (often paused) player too and may come first,
++    // hiding the local one. Prefer whatever is playing, then the default player, then local players.
++    readonly property MprisPlayer active: props.manualActive ?? pickActive(list)
+     property alias manualActive: props.manualActive
+ 
+     // Dedup key for progressive metadata (e.g. mpv-mpris/yt-dlp player fills title then artist later).
+     property string lastNowPlayingKey: ""
++    property real lastNowPlayingAt: 0
++    readonly property int nowPlayingRepeatFallback: 600000 // ms, players without a track length
++
++    function isRemote(player: MprisPlayer): bool {
++        return player?.dbusName.includes(".kdeconnect.") ?? false;
++    }
++
++    function pickActive(players: list<MprisPlayer>): MprisPlayer {
++        const isDefault = p => getIdentity(p) === GlobalConfig.services.defaultPlayer;
++        const playing = players.filter(p => p.isPlaying);
++        return playing.find(isDefault) ?? playing.find(p => !isRemote(p)) ?? playing[0] ?? players.find(isDefault) ?? players.find(p => !isRemote(p)) ?? players[0] ?? null;
++    }
+ 
+     function getIdentity(player: MprisPlayer): string {
+         if (!player)
+@@ -25,11 +39,125 @@ Singleton {
+         return alias?.to ?? player.identity;
+     }
+ 
++    // Some web players (Yandex Music in Firefox) flip the metadata back to the page title between
++    // tracks and resend the track without art; Firefox only sends the cover once. Remember it per track,
++    // and per player for the in-between updates, so the cover doesn't blink away.
++    property var artByTrack: ({})
++    property var lastArtByPlayer: ({})
++
++    // Firefox hands MPRIS the first image of the page's mediaSession artwork, which on Yandex Music
++    // is 40x40. Look the track up in the Yandex Music catalogue (no auth needed) and use its cover.
++    property var hiResArt: ({}) // "artist|title" -> url, "" = not found, null = lookup running
++    property int artRevision: 0
++
++    function lookupHiResArt(key: string, artist: string, title: string): void {
++        hiResArt[key] = null;
++        const norm = s => s.toLowerCase().replace(/ё/g, "е").trim();
++        const xhr = new XMLHttpRequest();
++        xhr.onreadystatechange = () => {
++            if (xhr.readyState !== XMLHttpRequest.DONE)
++                return;
++            let found = "";
++            try {
++                const tracks = JSON.parse(xhr.responseText).result?.tracks?.results ?? [];
++                const wantArtist = norm(artist);
++                const match = tracks.find(t => t.coverUri && norm(t.title) === norm(title) && t.artists?.some(a => wantArtist.includes(norm(a.name))));
++                if (match)
++                    found = `https://${match.coverUri.replace("%%", "600x600")}`;
++            } catch (e) {}
++            hiResArt[key] = found;
++            artRevision++;
++        };
++        xhr.open("GET", `https://api.music.yandex.net/search?type=track&page=0&text=${encodeURIComponent(`${artist} ${title}`)}`);
++        xhr.send();
++    }
++
++    // Lyrics from the Yandex Music catalogue: /supplement needs no auth (unlike /lyrics, which wants a signature).
++    property var lyricsByKey: ({}) // "artist|title" -> text, "" = not found, null = lookup running
++    property int lyricsRevision: 0
++
++    function lookupLyrics(key: string, artist: string, title: string): void {
++        lyricsByKey[key] = null;
++        const norm = s => s.toLowerCase().replace(/ё/g, "е").trim();
++        const finish = text => {
++            lyricsByKey[key] = text;
++            lyricsRevision++;
++        };
++        const get = (url, cb) => {
++            const xhr = new XMLHttpRequest();
++            xhr.onreadystatechange = () => {
++                if (xhr.readyState !== XMLHttpRequest.DONE)
++                    return;
++                try {
++                    cb(JSON.parse(xhr.responseText).result);
++                } catch (e) {
++                    finish("");
++                }
++            };
++            xhr.open("GET", url);
++            xhr.send();
++        };
++        get(`https://api.music.yandex.net/search?type=track&page=0&text=${encodeURIComponent(`${artist} ${title}`)}`, res => {
++            const wantArtist = norm(artist);
++            const match = (res?.tracks?.results ?? []).find(t => norm(t.title) === norm(title) && t.artists?.some(a => wantArtist.includes(norm(a.name))));
++            if (!match)
++                return finish("");
++            get(`https://api.music.yandex.net/tracks/${match.id}/supplement`, sup => finish(sup?.lyrics?.fullLyrics ?? ""));
++        });
++    }
++
++    // undefined while loading, "" when the catalogue has no lyrics for the track
++    function getLyrics(player: MprisPlayer): var {
++        lyricsRevision; // re-evaluate bindings when a lookup finishes
++        if (!player?.trackArtist || !player?.trackTitle)
++            return "";
++        const key = `${player.trackArtist}|${player.trackTitle}`;
++        if (!(key in lyricsByKey))
++            lookupLyrics(key, player.trackArtist, player.trackTitle);
++        return lyricsByKey[key] ?? undefined;
++    }
++
++    property var lastHiResByPlayer: ({})
++
++    function upgradeArt(player: MprisPlayer, url: string): string {
++        artRevision; // re-evaluate bindings when a lookup finishes
++        const yandex = (player.metadata["xesam:url"] ?? "").startsWith("https://music.yandex.");
++        if (!url.includes("/firefox-mpris/") && !(yandex && !url))
++            return url;
++        if (!player.trackArtist || !player.trackTitle)
++            return lastHiResByPlayer[player.identity] || url; // in-between "page title" update
++        const key = `${player.trackArtist}|${player.trackTitle}`;
++        if (!(key in hiResArt))
++            lookupHiResArt(key, player.trackArtist, player.trackTitle);
++        if (!hiResArt[key])
++            return url;
++        lastHiResByPlayer[player.identity] = hiResArt[key];
++        return hiResArt[key];
++    }
++
+     function getArtUrl(player: MprisPlayer): string {
+         if (!player)
+             return "";
+-        if (player.trackArtUrl)
++        return upgradeArt(player, getRawArtUrl(player));
++    }
++
++    function rememberArt(player: MprisPlayer): void {
++        if (!player.trackArtUrl)
++            return;
++        artByTrack[`${player.identity}|${player.trackArtist}|${player.trackTitle}`] = player.trackArtUrl;
++        lastArtByPlayer[player.identity] = player.trackArtUrl;
++    }
++
++    function getRawArtUrl(player: MprisPlayer): string {
++        const trackKey = `${player.identity}|${player.trackArtist}|${player.trackTitle}`;
++        if (player.trackArtUrl) {
++            rememberArt(player);
+             return player.trackArtUrl;
++        }
++        if (artByTrack[trackKey])
++            return artByTrack[trackKey];
++        if (!player.trackArtist && lastArtByPlayer[player.identity])
++            return lastArtByPlayer[player.identity]; // in-between "page title" update
+ 
+         const url = player.metadata["xesam:url"] ?? "";
+         if (url.startsWith("https://www.youtube.com/watch")) {
+@@ -40,9 +168,22 @@ Singleton {
+         return "";
+     }
+ 
++    // A toast keeps its own track key and fallback, even after the active track changes.
++    // artRevision makes visible toast bindings refresh when a catalogue lookup completes.
++    function getToastIcon(icon: string): string {
++        artRevision;
++        if (!icon.startsWith("now-playing:"))
++            return icon;
++        const art = JSON.parse(icon.slice("now-playing:".length));
++        return hiResArt[art.key] || art.url || "music_note";
++    }
++
+     // Quickshell only emits postTrackChanged when trackid/url/title change, so late
+     // artist updates (common with mpv-mpris + yt-dlp player) never retrigger it. Watch
+     // title/artist too and toast once both are usable.
++    // Yandex Music in Firefox flips the metadata to the page title and back 2-3 times per track
++    // (each flip is a new uniqueId) and Firefox briefly shows other tabs' media in between, so
++    // wait for the metadata to settle and don't repeat a track within its own length.
+     function maybeToastNowPlaying(): void {
+         if (!GlobalConfig.utilities.toasts.nowPlaying)
+             return;
+@@ -51,37 +192,81 @@ Singleton {
+         if (!player)
+             return;
+ 
++        // Telegram voice messages expose opaque filenames as track titles.
++        // Match the raw identity so user aliases cannot bypass suppression.
++        if (/^Telegram(?:\s*Desktop)?$/i.test(player.identity))
++            return;
++
++        // MPRIS has no reliable audio/video flag. Suppress only explicit Shorts URLs,
++        // keeping music (including short songs) and ordinary YouTube videos unchanged.
++        const url = player.metadata["xesam:url"] ?? "";
++        if (/^https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\//i.test(url))
++            return;
++
+         const title = player.trackTitle ?? "";
+         const artist = player.trackArtist ?? "";
+         if (!title || !artist)
+             return;
+ 
+-        const key = `${getIdentity(player)}\0${player.uniqueId}\0${title}\0${artist}`;
+-        if (key === lastNowPlayingKey)
++        const key = `${getIdentity(player)}\0${title}\0${artist}`;
++        const now = Date.now();
++        const repeatAfter = player.lengthSupported && player.length > 0 ? player.length * 1000 : nowPlayingRepeatFallback;
++        if (key === lastNowPlayingKey && now - lastNowPlayingAt < repeatAfter)
+             return;
+ 
++        // Start the hi-res lookup without delaying the toast; its image updates in place.
++        const art = getArtUrl(player);
++        const icon = `now-playing:${JSON.stringify({ key: `${artist}|${title}`, url: art })}`;
+         lastNowPlayingKey = key;
+-        Toaster.toast(Tr.tr("Now playing"), Tr.trCtx("%1 - %2", "track artist and title").arg(artist).arg(title), "music_note");
++        lastNowPlayingAt = now;
++        Toaster.toast(Tr.tr("Now playing"), Tr.trCtx("%1 - %2", "track artist and title").arg(artist).arg(title), icon, Toast.Info, nowPlayingToastTimeout);
+     }
+ 
+     onActiveChanged: lastNowPlayingKey = ""
+ 
++    readonly property int nowPlayingToastTimeout: 1750 // ms
++
++    Timer {
++        id: nowPlayingSettle
++
++        interval: 200
++        onTriggered: {
++            root.maybeToastNowPlaying();
++        }
++    }
++
+     Connections {
+         function onPostTrackChanged(): void {
+-            root.maybeToastNowPlaying();
++            nowPlayingSettle.restart();
+         }
+ 
+         function onTrackTitleChanged(): void {
+-            root.maybeToastNowPlaying();
++            nowPlayingSettle.restart();
+         }
+ 
+         function onTrackArtistChanged(): void {
+-            root.maybeToastNowPlaying();
++            nowPlayingSettle.restart();
+         }
+ 
+         target: root.active
+     }
+ 
++    // The art arrives in one or two of the metadata updates only, so remember it even when nothing
++    // showing the cover is open (bindings calling getArtUrl only exist while it's on screen).
++    Instantiator {
++        model: Mpris.players
++
++        delegate: Connections {
++            required property MprisPlayer modelData
++
++            function onTrackArtUrlChanged(): void {
++                root.rememberArt(modelData);
++            }
++
++            target: modelData
++        }
++    }
++
+     PersistentProperties {
+         id: props
+ 

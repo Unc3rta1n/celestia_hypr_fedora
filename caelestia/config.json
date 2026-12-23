@@ -1,0 +1,26 @@
+{
+  "paths": {
+    "wallpapersDir": "~/Pictures/wallpapers"
+  },
+  "theme": {
+    "targets": {
+      "terminal": true,
+      "hypr": true,
+      "fuzzel": true,
+      "gtk": true,
+      "qt": false,
+      "discord": false,
+      "spicetify": false,
+      "pandora": false,
+      "btop": false,
+      "nvtop": false,
+      "htop": false,
+      "warp": false,
+      "chromium": false,
+      "zed": false,
+      "cava": false
+    },
+    "iconTheme": "Flat-Remix-Blue-Dark",
+    "postHook": "\"$HOME/.config/hypr/scripts/caelestia-telegram-webview\""
+  }
+}

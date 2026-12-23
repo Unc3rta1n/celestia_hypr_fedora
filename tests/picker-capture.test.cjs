@@ -1,183 +1,107 @@
-// Run against the installed picker or PICKER_QML=/path/to/patched/Picker.qml.
-// Exercise its JavaScript handlers while controlling asynchronous frame delivery.
+// SHELL_QML points to the root of a patched Caelestia checkout.
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-const source = readFileSync(process.env.PICKER_QML
-    || '/etc/xdg/quickshell/caelestia/modules/areapicker/Picker.qml', 'utf8');
+const dir = join(process.env.SHELL_QML || '/etc/xdg/quickshell/caelestia', 'modules/overlays');
 
-function handler(signature, indent = 4) {
+function handler(file, signature, args, context) {
+    const source = readFileSync(join(dir, file + '.qml'), 'utf8');
     const start = source.indexOf(signature);
-    assert.notEqual(start, -1, `Missing handler: ${signature}`);
-    const body = source.indexOf('{', start) + 1;
-    return source.slice(body, source.indexOf(`\n${' '.repeat(indent)}}`, body));
+    assert.notEqual(start, -1, signature);
+    const indent = source.slice(source.lastIndexOf('\n', start) + 1, start);
+    const end = source.indexOf('\n' + indent + '}', start);
+    assert.notEqual(end, -1, signature);
+    return vm.runInContext('(' + args + ') => ' + source.slice(source.indexOf('{', start), end) + '\n}', context);
 }
 
-function picker(freeze = false) {
+function picker() {
     const saves = [];
+    const cState = { open: true, exporting: false };
+    const selection = {
+        empty: true, selecting: false, selectClients: true,
+        start: { x: 0, y: 0 }, end: { x: 0, y: 0 },
+        get rect() {
+            const { start, end } = this;
+            return { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+                width: Math.abs(start.x - end.x), height: Math.abs(start.y - end.y) };
+        },
+        clear() { this.empty = true; this.selecting = false; },
+    };
     const context = vm.createContext({
-        capturePending: false, savePending: false, captureRect: undefined, selecting: false,
-        rsx: 10, rsy: 20, sw: 200, sh: 100,
-        sx: 10, sy: 20, ex: 210, ey: 120, ssx: 10, ssy: 20,
-        clients: [{ lastIpcObject: { at: [0, 0], size: [1920, 1080] } }],
-        screen: { x: 0, y: 0 }, pressed: false, onClient: false,
-        loader: { freeze, closing: false, clipboardOnly: true },
-        screencopy: { active: freeze, visible: true },
-        overlay: { visible: true }, border: { visible: true },
-        closeAnim: { running: false, start() { context.loader.closing = true; } },
-        Qt: { rect: (...values) => values, resolvedUrl: value => value,
-            BlankCursor: 0, CrossCursor: 1,
+        cState, selection, scope: { cState }, root: { retryOnFailure: true },
+        Qt: { LeftButton: 1, RightButton: 2, BlankCursor: 0, CrossCursor: 1,
             styleHints: { startDragDistance: 10 } },
-        Quickshell: { processId: 1, execDetached() {} },
-        Tr: { tr: value => value },
-        CUtils: { saveItem: (...args) => saves.push(args) },
-        console: { warn() {} },
+        Toaster: { toast() {} }, Toast: { Error: 3 },
+        capture: { ready: false, session: {
+            save: rect => saves.push(rect), copy: rect => saves.push(rect),
+        } },
+        resizeMode: false, movingRegion: false, selectCancelled: false, pendingSelect: false,
+        clients: { rectAt: () => null }, hoveredRect: { x: 0, y: 0, width: 900, height: 600 },
+        toGlobal: (x, y) => ({ x: x + 1920, y }),
     });
-    context.root = context;
-    context.save = vm.runInContext(`() => {${handler('function save(): void {')}}`, context);
-    context.checkClientRects = vm.runInContext(
-        `(x, y) => {${handler('function checkClientRects(x: real, y: real): void {')}}`, context);
-    const release = () => vm.runInContext(`(() => {${handler('onReleased: {')}})()`, context);
-    const cursor = () => vm.runInContext(source.match(/^\s+cursorShape: (.+)$/m)[1], context);
-    const frame = () => {
-        context.hasContent = true;
-        vm.runInContext(`(() => {${handler('onHasContentChanged: {', 12)}})()`, context);
+    context.exportRegion = handler('CaptureSurface', 'function exportRegion(', 'region, copy', context);
+    context.selected = region => context.exportRegion(region, false);
+    const event = name => {
+        const run = handler('RegionSelect', name + ': event =>', 'event', context);
+        return (x, y, button = 1) => run({ x, y, button });
     };
-    const press = (x, y) => {
-        context.pressed = true;
-        context.event = { x, y };
-        vm.runInContext(`(() => {${handler('onPressed: event => {')}})()`, context);
-    };
-    const move = (x, y) => {
-        context.event = { x, y };
-        vm.runInContext(`(() => {${handler('onPositionChanged: event => {')}})()`, context);
-        context.rsx = Math.min(context.sx, context.ex);
-        context.rsy = Math.min(context.sy, context.ey);
-        context.sw = Math.abs(context.sx - context.ex);
-        context.sh = Math.abs(context.sy - context.ey);
-    };
-    return { context, saves, release, frame, press, move, cursor };
+    return { saves, context, cState, press: event('onPressed'), move: event('onPositionChanged'),
+        release: event('onReleased'), fail: handler('CaptureOverlay', 'function exportFailed(', '', context),
+        cursor: handler('CaptureSurface', 'cursorShape:', '', context) };
 }
 
-test('hover over a window after release preserves the selected crop', () => {
-    const { context, saves, release, frame } = picker();
-    release();
-    context.checkClientRects(30, 40);
-    frame();
-    assert.deepEqual(Array.from(saves[0][2]), [10, 20, 200, 100]);
-    assert.equal(context.sx, 10);
-    assert.equal(context.ex, 210);
+for (const delta of [0, 0.25, 4]) {
+    test('window click with ' + delta + ' px jitter respects the monitor offset', () => {
+        const p = picker();
+        p.press(10, 20);
+        p.move(10 + delta, 20 + delta);
+        p.release(10 + delta, 20 + delta);
+        assert.deepEqual(p.saves, [{ x: 1920, y: 0, width: 900, height: 600 }]);
+    });
+}
+
+test('drag stays a drag after returning near the origin and hover cannot change the crop', () => {
+    const p = picker();
+    p.press(100, 100);
+    p.move(90, 100);
+    p.move(98, 97);
+    p.release(98, 97);
+    p.move(20, 20);
+    assert.deepEqual(p.saves, [{ x: 2018, y: 97, width: 2, height: 3 }]);
 });
 
-test('duplicate frames and releases cannot save twice before completion', () => {
-    const { saves, release, frame } = picker();
-    release();
-    frame();
-    release();
-    frame();
-    assert.equal(saves.length, 1);
+test('one export across all surfaces, failure permits retry, closing prevents late saves', () => {
+    const p = picker();
+    p.press(1, 1);
+    p.release(1, 1);
+    p.context.exportRegion({}, true);
+    assert.equal(p.saves.length, 1);
+    p.fail();
+    p.context.exportRegion({}, true);
+    assert.equal(p.saves.length, 2);
+    p.fail();
+    p.cState.open = false;
+    p.context.exportRegion({}, false);
+    assert.equal(p.saves.length, 2);
 });
 
-test('frozen captures also save only once', () => {
-    const { saves, release } = picker(true);
-    release();
-    release();
-    assert.equal(saves.length, 1);
-    assert.deepEqual(Array.from(saves[0][2]), [10, 20, 200, 100]);
+test('empty drag and right click do not export', () => {
+    const p = picker();
+    p.press(1, 1);
+    p.move(20, 1);
+    p.release(20, 1);
+    p.press(20, 10, 2);
+    p.release(20, 10, 2);
+    assert.equal(p.saves.length, 0);
 });
 
-test('save failure permits retry and restores the selection overlay', () => {
-    const { context, saves, release, frame } = picker();
-    release();
-    frame();
-    saves[0][4]();
-    assert.equal(context.screencopy.active, false);
-    assert.equal(context.overlay.visible, true);
-    release();
-    frame();
-    assert.equal(saves.length, 2);
-});
-
-test('Escape during capture prevents a late frame from saving', () => {
-    const { context, saves, release, frame } = picker();
-    release();
-    context.loader.closing = true;
-    frame();
-    assert.equal(saves.length, 0);
-});
-
-test('empty selection does not start a capture', () => {
-    const { context, saves, release, frame } = picker();
-    context.sw = 0;
-    release();
-    assert.equal(context.screencopy.active, false);
-    frame();
-    assert.equal(saves.length, 0);
-});
-
-test('window click with subpixel motion saves the window instead of ignoring the click', () => {
-    const { context, saves, press, move, release } = picker(true);
-    press(100, 60);
-    move(101.75, 60.875);
-    context.pressed = false;
-    release();
-    move(1000, 700);
-    assert.equal(saves.length, 1);
-    assert.deepEqual(Array.from(saves[0][2]), [10, 20, 200, 100]);
-});
-
-test('window click with several pixels of motion does not save a tiny fragment', () => {
-    const { context, saves, press, move, release } = picker(true);
-    press(100, 60);
-    move(106.9296875, 62.5546875);
-    context.pressed = false;
-    release();
-    assert.deepEqual(Array.from(saves[0][2]), [10, 20, 200, 100]);
-});
-
-test('drag crossing the threshold selects an area and can return near its starting point', () => {
-    const { context, saves, press, move, release } = picker(true);
-    press(100, 60);
-    move(120, 80);
-    move(103, 62);
-    context.pressed = false;
-    release();
-    assert.deepEqual(Array.from(saves[0][2]), [100, 60, 3, 2]);
-});
-
-test('a new press resets the previous drag decision', () => {
-    const { context, saves, press, move, release } = picker(true);
-    press(100, 60);
-    move(120, 80);
-    context.pressed = false;
-    release();
-    saves[0][4]();
-    press(110, 70);
-    move(111, 70.5);
-    context.pressed = false;
-    release();
-    assert.equal(saves.length, 2);
-    assert.deepEqual(Array.from(saves[1][2]), [100, 60, 20, 20]);
-});
-
-test('frozen picker hides the cursor until its screen frame is ready', () => {
-    const { context, cursor } = picker(true);
-    assert.equal(cursor(), context.Qt.BlankCursor);
-    context.screencopy.item = { hasContent: false };
-    assert.equal(cursor(), context.Qt.BlankCursor);
-    context.screencopy.item.hasContent = true;
-    assert.equal(cursor(), context.Qt.CrossCursor);
-});
-
-test('live capture hides the cursor and restores it when a save fails', () => {
-    const { context, cursor, release, frame, saves } = picker();
-    assert.equal(cursor(), context.Qt.CrossCursor);
-    release();
-    assert.equal(cursor(), context.Qt.BlankCursor);
-    frame();
-    assert.equal(cursor(), context.Qt.BlankCursor);
-    saves[0][4]();
-    assert.equal(cursor(), context.Qt.CrossCursor);
+test('cursor remains hidden until the frozen frame arrives', () => {
+    const p = picker();
+    assert.equal(p.cursor(), 0);
+    p.context.capture.ready = true;
+    p.context.root.cState = p.cState;
+    assert.equal(p.cursor(), 1);
 });

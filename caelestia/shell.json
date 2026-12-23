@@ -1,6 +1,5 @@
 {
   "paths": {
-    "wallpaperDir": "~/Pictures/wallpapers",
     "sessionGif": "~/.config/caelestia/session.webp"
   },
   "session": {
@@ -113,6 +112,7 @@
         },
         {
           "timeout": 900,
+          "enabled": false,
           "idleAction": "dpms off",
           "returnAction": "dpms on",
           "respectInhibitors": true

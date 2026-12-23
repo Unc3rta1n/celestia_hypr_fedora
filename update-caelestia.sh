@@ -3,13 +3,11 @@
 #   ./update-caelestia.sh            latest upstream main
 #   ./update-caelestia.sh <rev>      a specific commit/tag
 #   ./update-caelestia.sh --check    only report (no install)
-#   --no-qml                         skip the QML load test (it shows a second bar for a few seconds;
-#                                    used by the weekly scripts/caelestia-upstream-check)
-# Steps: fetch -> apply all local patches on the new rev in a scratch worktree -> compare the
-# flake.lock pins (quickshell / m3shapes / cli) -> load the patched QML for a few seconds and
-# scan for errors -> only then bump the pins in install-caelestia.sh and run it.
+#   --no-qml                         skip static QML parsing (weekly check)
+# Apply the patches in a scratch worktree, compare flake.lock pins and parse changed QML.
+# Never start a second shell on the user's compositor. It may take over a locked session.
 # Anything failing stops here; the installed shell is untouched.
-# Rollback: git checkout <old commit> -- install-caelestia.sh && ./install-caelestia.sh
+# Rollback: restore the matching installer, patch series and config from the same revision
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 INSTALL=$HERE/install-caelestia.sh
@@ -62,43 +60,39 @@ done
 
 step "dependency pins (flake.lock)"
 lock() { git -C "$SRC" show "$new:flake.lock" | jq -r --arg n "$1" '.nodes[$n].locked.rev // empty'; }
-declare -A want=([QS_REV]=$(lock quickshell) [M3_REV]=$(lock m3shapes) [CLI_REV]=$(lock caelestia-cli))
-deps_changed=false
-for k in QS_REV M3_REV CLI_REV; do
+declare -A want=([QS_REV]=$(lock quickshell) [M3_REV]=$(lock m3shapes) [CLI_REV]=$(lock caelestia-cli) [LIB_REV]=$(lock caelestia-lib) [COLOURS_REV]=$(lock m3colours))
+for k in QS_REV M3_REV CLI_REV LIB_REV COLOURS_REV; do
+    [[ ${want[$k]} =~ ^[0-9a-f]{40}$ ]] || die "missing flake.lock revision for $k"
     have=$(pin "$k")
     if [[ -n ${want[$k]} && ${want[$k]} != "$have" ]]; then
         echo "  $k ${have:0:8} -> ${want[$k]:0:8}"
-        deps_changed=true
     else
         echo "  $k ${have:0:8} (unchanged)"
     fi
 done
 
-step "QML load test"
+step "Static QML syntax check"
 if ! $qml_test; then
     echo "  skipped (--no-qml)"
-elif $deps_changed || ! git -C "$SRC" diff --quiet "$old" "$new" -- plugin CMakeLists.txt; then
-    # the new QML may need the new C++ plugin / quickshell, which only exist after the real build
-    echo "  skipped: plugin or dependencies changed, the build in install-caelestia.sh is the test"
 else
-    echo "  starting the patched shell for 8s (a second bar shows up meanwhile)"
-    log=$(mktemp)
-    timeout 8 env -u QT_QUICK_CONTROLS_STYLE -u QT_STYLE_OVERRIDE qs -p "$WT" >"$log" 2>&1 || true
-    errors=$(grep -E 'ERROR|ReferenceError|TypeError|SyntaxError|is not a type|is not installed|Cannot assign|Type .* unavailable' "$log" |
-        grep -vE 'quickshell\.dbus|desktopentry' || true)
-    rm -f "$log"
-    [[ -z $errors ]] || die "patched shell logs errors on ${new:0:8} (nothing installed):
-$errors"
-    echo "  no QML errors"
+    formatter=$(command -v qmlformat || true)
+    formatter=${formatter:-/usr/lib64/qt6/bin/qmlformat}
+    [[ -x $formatter ]] || die "qmlformat missing. Install Qt declarative tools or use --no-qml."
+    git -C "$WT" add -N -- '*.qml'
+    git -C "$WT" diff --name-only --diff-filter=ACMR -z "$old" -- '*.qml' |
+        while IFS= read -r -d '' file; do
+            "$formatter" "$WT/$file" >/dev/null || die "QML parse failed: $file"
+        done
+    echo "  QML parsed without starting Quickshell"
 fi
 
-$check_only && { echo -e "\n--check: ${new:0:8} looks installable"; exit 0; }
+$check_only && { echo -e "\n--check: patches apply to ${new:0:8} (runtime not tested)"; exit 0; }
 
 read -rp $'\nBump pins to '"${new:0:8}"$' and run install-caelestia.sh? [y/N] ' ans
 [[ $ans == [yY]* ]] || { echo "not installed"; exit 0; }
 
 sed -i -E "s/^SHELL_REF=[0-9a-f]+/SHELL_REF=$new/" "$INSTALL"
-for k in QS_REV M3_REV CLI_REV; do
+for k in QS_REV M3_REV CLI_REV LIB_REV COLOURS_REV; do
     [[ -n ${want[$k]} ]] && sed -i -E "s/^$k=[0-9a-f]+/$k=${want[$k]}/" "$INSTALL"
 done
 "$INSTALL"

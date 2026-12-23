@@ -1,0 +1,116 @@
+diff --git a/components/ScreenState.qml b/components/ScreenState.qml
+index 7ec19090..712a8930 100644
+--- a/components/ScreenState.qml
++++ b/components/ScreenState.qml
+@@ -12,6 +12,9 @@ PersistentProperties {
+     property bool utilities
+     property bool sidebar
+ 
++    // Text to prefill the launcher search with when it opens (set via `drawers openLauncher`)
++    property string launcherPreset
++
+     // Dashboard state
+     property int dashboardTab
+     property date dashboardDate: new Date()
+diff --git a/modules/launcher/Content.qml b/modules/launcher/Content.qml
+index 6b543b0e..9e308978 100644
+--- a/modules/launcher/Content.qml
++++ b/modules/launcher/Content.qml
+@@ -105,12 +105,31 @@ Item {
+             }
+         }
+ 
+-        Component.onCompleted: forceActiveFocus()
++        Component.onCompleted: {
++            forceActiveFocus();
++            presetConnections.applyPreset(); // content is created lazily on open
++        }
+ 
+         Connections {
++            id: presetConnections
++
++            function applyPreset(): void {
++                if (!root.screenState.launcher || root.screenState.launcherPreset === "")
++                    return;
++                search.text = root.screenState.launcherPreset;
++                search.cursorPosition = search.text.length;
++                root.screenState.launcherPreset = "";
++            }
++
+             function onLauncherChanged(): void {
+                 if (!root.screenState.launcher)
+                     search.text = "";
++                else
++                    presetConnections.applyPreset();
++            }
++
++            function onLauncherPresetChanged(): void {
++                presetConnections.applyPreset();
+             }
+ 
+             function onSessionChanged(): void {
+diff --git a/modules/launcher/WallpaperList.qml b/modules/launcher/WallpaperList.qml
+index 0117a2bb..ae8b4b16 100644
+--- a/modules/launcher/WallpaperList.qml
++++ b/modules/launcher/WallpaperList.qml
+@@ -51,18 +51,43 @@ PathView {
+         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
+ 
+         values: WallpaperSearch.query(search)
+-        onValuesChanged: root.currentIndex = search ? 0 : values.findIndex(w => w.path === Wallpapers.currentCommitted)
++        onValuesChanged: root.currentIndex = search ? 0 : root.randomIndex(values)
+     }
+ 
+-    Component.onCompleted: currentIndex = Wallpapers.model.entries.findIndex(w => w.path === Wallpapers.currentCommitted)
++    function randomIndex(items: var): int {
++        if (!items.length)
++            return -1;
++        const current = items.findIndex(w => w.path === Wallpapers.currentCommitted);
++        const count = items.length - (current >= 0 ? 1 : 0);
++        const index = Math.floor(Math.random() * count);
++        return count && current >= 0 && index >= current ? index + 1 : index;
++    }
++
++    Component.onCompleted: currentIndex = randomIndex(scriptModel.values)
+     Component.onDestruction: {
+         Wallpapers.reset();
+         Colours.reset();
+     }
+ 
+-    onCurrentItemChanged: {
+-        if (currentItem)
+-            Wallpapers.setWallpaper((currentItem as WallpaperItem).modelData.path, false);
++    readonly property string previewPath: screenState.launcher && GlobalConfig.launcher.wallpaperPreview && currentItem
++        ? (currentItem as WallpaperItem).modelData.path : ""
++    onPreviewPathChanged: {
++        preview.stop();
++        if (previewPath)
++            preview.restart();
++        else {
++            Wallpapers.reset();
++            Colours.reset();
++        }
++    }
++
++    Timer {
++        id: preview
++        interval: 250
++        onTriggered: {
++            if (root.previewPath)
++                Wallpapers.setWallpaper(root.previewPath, false);
++        }
+     }
+ 
+     implicitWidth: Math.min(numItems, count) * itemWidth
+diff --git a/plugin/src/Caelestia/Config/launcherconfig.hpp b/plugin/src/Caelestia/Config/launcherconfig.hpp
+index 36cb61c7..ab38d08d 100644
+--- a/plugin/src/Caelestia/Config/launcherconfig.hpp
++++ b/plugin/src/Caelestia/Config/launcherconfig.hpp
+@@ -43,6 +43,7 @@ class LauncherConfig : public settings::ObjectNode {
+     CONFIG_PROPERTY(bool, showOnHover, false)
+     CONFIG_PROPERTY(int, maxShown, 7)
+     CONFIG_PROPERTY(int, maxWallpapers, 9)
++    CONFIG_GLOBAL_PROPERTY(bool, wallpaperPreview, true)
+     CONFIG_GLOBAL_PROPERTY(QString, specialPrefix, u"@"_s)
+     CONFIG_GLOBAL_PROPERTY(QString, actionPrefix, u">"_s)
+     CONFIG_GLOBAL_PROPERTY(bool, enableDangerousActions, false)

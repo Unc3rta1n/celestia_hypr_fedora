@@ -15,6 +15,7 @@
         "enableChromium": false,
         "enableZed": false,
         "enableCava": false,
-        "iconTheme": "Flat-Remix-Blue-Dark"
+        "iconTheme": "Flat-Remix-Blue-Dark",
+        "postHook": "\"$HOME/.config/hypr/scripts/caelestia-telegram-webview\""
     }
 }

@@ -1,0 +1,203 @@
+diff --git a/assets/capture-action.sh b/assets/capture-action.sh
+new file mode 100644
+index 00000000..166e60a9
+--- /dev/null
++++ b/assets/capture-action.sh
+@@ -0,0 +1,59 @@
++#!/usr/bin/env bash
++# The supplied file belongs to caelestia-lib's shared image cache.
++set -euo pipefail
++mode=${1:?missing capture mode}
++image=${2:?missing screenshot}
++[[ -s $image ]] || exit 1
++
++notify() { notify-send -a caelestia-cli "$@"; }
++copy_text() {
++    if [[ -z $text ]]; then
++        notify -u low "$1"
++        exit 0
++    fi
++    printf '%s' "$text" | wl-copy
++}
++
++case $mode in
++    save)
++        dir=$HOME/Pictures/Screenshots
++        mkdir -p "$dir"
++        file=$dir/$(date +%Y-%m-%d_%H-%M-%S_%3N).png
++        if ! cp -- "$image" "$file" || ! wl-copy --type image/png < "$file"; then
++            notify -u critical "Could not save or copy the screenshot"
++            exit 1
++        fi
++        action=$(timeout -k 2s 5s notify-send -a caelestia-cli -t 5000 -i "$file" -A edit=Edit "Screenshot taken" "Copied to clipboard. Click to edit") || exit $?
++        if [[ $action == edit ]]; then exec swappy -f "$file"; fi
++        ;;
++    ocr)
++        id=$(notify -p -t 30000 -u low -i edit-find "Recognising text…")
++        if ! text=$("$HOME/.config/hypr/scripts/screen-ocr" "$image") &&
++           ! text=$(tesseract "$image" - -l rus+eng | tr -d '\f'); then
++            notify -r "$id" -u critical "Text recognition failed"
++            exit 1
++        fi
++        if [[ -z $text ]]; then
++            notify -r "$id" -u low "No text recognised"
++        else
++            printf '%s' "$text" | wl-copy
++            notify -r "$id" -i edit-copy -- "Text copied" "$text"
++        fi
++        ;;
++    qr)
++        text=$(zbarimg -q --raw "$image") || {
++            if [[ $? == 4 ]]; then notify -u low "No QR code found"; exit 0; fi
++            notify -u critical "QR scan failed"
++            exit 1
++        }
++        copy_text "No QR code found"
++        case $text in
++            http://*|https://*)
++                action=$(timeout -k 2s 10s notify-send -a caelestia-cli -t 10000 -i edit-copy -A default="Open link" -- "QR code copied" "$text") || exit $?
++                if [[ $action == default ]]; then exec xdg-open "$text"; fi
++                ;;
++            *) notify -i edit-copy -- "QR code copied" "$text" ;;
++        esac
++        ;;
++    *) exit 2 ;;
++esac
+diff --git a/modules/overlays/CaptureOverlay.qml b/modules/overlays/CaptureOverlay.qml
+index f1a57125..b997b90e 100644
+--- a/modules/overlays/CaptureOverlay.qml
++++ b/modules/overlays/CaptureOverlay.qml
+@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import Quickshell
+ import Quickshell.Wayland
++import Caelestia
+ import Caelestia.Components
+ import Caelestia.Config
+ import Caelestia.Scheme
+@@ -14,6 +15,7 @@ import qs.services
+ LazyLoader {
+     id: root
+ 
++    property bool retryOnFailure
+     property bool annotate
+     property rect region
+     property bool open
+@@ -64,8 +66,17 @@ LazyLoader {
+ 
+             onSaved: path => root.saved(path)
+             onCopied: path => root.copied(path)
+-            onSaveFailed: root.failed()
+-            onCopyFailed: root.failed()
++            function exportFailed(): void {
++                if (!root.retryOnFailure) {
++                    root.failed();
++                    return;
++                }
++                scope.cState.exporting = false;
++                Toaster.toast("Screenshot failed", "Select an area to retry", "screenshot", Toast.Error);
++            }
++
++            onSaveFailed: exportFailed()
++            onCopyFailed: exportFailed()
+             onUnsupported: root.unsupported()
+         }
+ 
+diff --git a/modules/overlays/CaptureState.qml b/modules/overlays/CaptureState.qml
+index 5ac5ff92..5430309d 100644
+--- a/modules/overlays/CaptureState.qml
++++ b/modules/overlays/CaptureState.qml
+@@ -5,6 +5,7 @@ QtObject {
+     id: root
+ 
+     property bool annotate
++    property bool exporting
+     property bool open
+     property bool annotating
+ 
+diff --git a/modules/overlays/CaptureSurface.qml b/modules/overlays/CaptureSurface.qml
+index 93360b46..78acef56 100644
+--- a/modules/overlays/CaptureSurface.qml
++++ b/modules/overlays/CaptureSurface.qml
+@@ -19,6 +19,16 @@ Item {
+     required property real contentOpacity
+     property alias session: capture.session
+ 
++    function exportRegion(region: rect, copy: bool): void {
++        if (cState.exporting || !cState.open)
++            return;
++        cState.exporting = true;
++        if (copy)
++            capture.session.copy(region);
++        else
++            capture.session.save(region);
++    }
++
+     property bool hideToolbar
+     property real toolbarOpacity: showToolbar ? 1 : 0
+     property real submenuOpacity: showToolbar && cState.annotating && annotation.document.tool !== AnnotationDocument.Select ? 1 : 0
+@@ -166,6 +176,9 @@ Item {
+     ScreenCapture {
+         id: capture
+ 
++        property bool ready: false
++        onImageChanged: ready = true
++
+         anchors.fill: parent
+         opacity: root.contentOpacity
+     }
+@@ -189,6 +202,8 @@ Item {
+         freeze: true
+         resizeMode: root.cState.annotating
+         cursorShape: {
++            if (!capture.ready)
++                return Qt.BlankCursor;
+             if (!root.cState.annotating)
+                 return Qt.CrossCursor;
+             if (root.moveModifier)
+@@ -200,7 +215,7 @@ Item {
+             if (root.cState.annotate)
+                 root.cState.annotating = true;
+             else
+-                capture.session.save(region);
++                root.exportRegion(region, false);
+         }
+     }
+ 
+@@ -449,8 +464,8 @@ Item {
+ 
+         AnnotationToolbar {
+             annotation: annotation
+-            onSaved: capture.session.save(root.cState.region)
+-            onCopied: capture.session.copy(root.cState.region)
++            onSaved: root.exportRegion(root.cState.region, false)
++            onCopied: root.exportRegion(root.cState.region, true)
+             onCancelled: root.cState.cancelled()
+         }
+     }
+diff --git a/modules/overlays/RegionSelect.qml b/modules/overlays/RegionSelect.qml
+index 3ff13f04..32e62345 100644
+--- a/modules/overlays/RegionSelect.qml
++++ b/modules/overlays/RegionSelect.qml
+@@ -30,7 +30,10 @@ MouseArea {
+     cursorShape: Qt.CrossCursor
+     acceptedButtons: Qt.LeftButton | Qt.RightButton
+ 
+-    Component.onCompleted: Hypr.extras.batchRequest(["j/cursorpos"], pos => hoveredRect = clients.rectAt(pos.x - screen.x, pos.y - screen.y))
++    Component.onCompleted: Hypr.extras.batchRequest(["j/cursorpos"], pos => {
++        if (screen && Hypr.focusedMonitor?.name === screen.name && !pendingSelect && !selection.selecting)
++            hoveredRect = clients.rectAt(pos.x - screen.x, pos.y - screen.y);
++    })
+ 
+     onPressed: event => {
+         if (resizeMode) {
+@@ -102,6 +105,9 @@ MouseArea {
+         }
+ 
+         if (pendingSelect) {
++            const pos = toGlobal(event.x, event.y);
++            if (Math.abs(pos.x - pressPos.x) + Math.abs(pos.y - pressPos.y) < Qt.styleHints.startDragDistance)
++                return;
+             selection.selecting = true;
+             selection.empty = false;
+             selection.start = pressPos;

@@ -1,0 +1,13 @@
+diff --git a/modules/dashboard/dash/Calendar.qml b/modules/dashboard/dash/Calendar.qml
+index a84e2d45..44730827 100644
+--- a/modules/dashboard/dash/Calendar.qml
++++ b/modules/dashboard/dash/Calendar.qml
+@@ -191,7 +191,7 @@ CustomMouseArea {
+                 anchors.fill: parent
+ 
+                 spacing: 3
+-                locale: Tr.locale
++                locale: Qt.locale(`${Tr.locale.name.split("_")[0]}_GB`)
+ 
+                 delegate: Item {
+                     id: dayItem
