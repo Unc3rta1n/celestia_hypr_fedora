@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Keep each compositor's runtime log in the persistent, size-limited system journal.
 set -euo pipefail
+trap 'status=$?; logger -t hyprland-log-start "Failed to start log follower (exit $status, line $LINENO)"' ERR
 
 : "${XDG_RUNTIME_DIR:?Hyprland runtime directory is missing}"
 : "${HYPRLAND_INSTANCE_SIGNATURE:?Hyprland instance is missing}"
@@ -10,11 +11,19 @@ set -euo pipefail
 }
 
 instance=$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE
-read -r compositor_pid < "$instance/hyprland.lock"
-[[ $compositor_pid =~ ^[0-9]+$ && -r $instance/hyprland.log ]] || {
-    echo "Hyprland PID or log is unavailable" >&2
+# The start event can precede creation of the instance lock and log.
+compositor_pid=
+for ((attempt = 0; attempt < 100; attempt++)); do
+    if [[ -r $instance/hyprland.lock && -r $instance/hyprland.log ]]; then
+        read -r compositor_pid < "$instance/hyprland.lock" || true
+        [[ $compositor_pid =~ ^[0-9]+$ ]] && break
+    fi
+    sleep 0.1
+done
+if [[ ! $compositor_pid =~ ^[0-9]+$ || ! -r $instance/hyprland.log ]]; then
+    logger -t hyprland-log-start "Hyprland PID or log unavailable for $HYPRLAND_INSTANCE_SIGNATURE after 10 seconds"
     exit 1
-}
+fi
 unit=hyprland-log-$HYPRLAND_INSTANCE_SIGNATURE.service
 # Repeated starts must not replay the entire log or create duplicate followers.
 if systemctl --user is-active --quiet "$unit"; then
@@ -23,7 +32,7 @@ fi
 
 # A separate service survives the compositor crash; tail drains the log and exits
 # when that compositor dies. A new instance gets its own service and journal unit.
-exec systemd-run --user --collect --unit="$unit" \
+systemd-run --user --collect --unit="$unit" \
     --property=StandardOutput=journal --property=StandardError=journal \
     --property=SyslogIdentifier=hyprland-log \
     --property=LogRateLimitIntervalSec=0 \

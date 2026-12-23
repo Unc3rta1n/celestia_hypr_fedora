@@ -8,21 +8,30 @@ if not ok or type(scheme) ~= "table" then
 end
 
 local function rgb(hex) return "rgb(" .. hex .. ")" end
+local active_border = scheme.primary
+local scheme_file = io.open(os.getenv("HOME") .. "/.local/state/caelestia/scheme.json", "r")
+if scheme_file then
+    local data = scheme_file:read("*a")
+    scheme_file:close()
+    local primary = data:match('"primary"%s*:%s*"(%x%x%x%x%x%x)"')
+    if primary then scheme.primary = primary end
+    active_border = data:match('"primaryFixed"%s*:%s*"(%x%x%x%x%x%x)"') or scheme.primary
+end
 
 hl.config({
     general = {
-        border_size = 2,
-        gaps_in     = 2,
-        gaps_out    = 4,
+        border_size = 4,
+        gaps_in     = 4,
+        gaps_out    = 8,
         col = {
-            active_border   = rgb(scheme.primary),
+            active_border   = rgb(active_border),
             inactive_border = rgb(scheme.outline),
         },
     },
     decoration = {
         rounding           = 10,
         active_opacity     = 1.0,
-        inactive_opacity   = 0.9,
+        inactive_opacity   = 1.0,
         fullscreen_opacity = 1.0,
         dim_inactive       = true,
         dim_strength       = 0.1,
@@ -60,9 +69,8 @@ hl.config({
 -- UserConfigs/UserSettings.conf border override (sourced after decorations before)
 hl.config({
     general = {
-        border_size = 2,
+        border_size = 4,
         col = {
-            active_border   = "rgba(89b4faff)",
             inactive_border = "rgba(595959aa)",
         },
     },

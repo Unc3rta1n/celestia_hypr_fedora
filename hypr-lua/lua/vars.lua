@@ -18,8 +18,8 @@ local M = {
     wallDIR = HOME .. "/Pictures/wallpapers",
 
     -- caelestia shell; QT_QUICK_CONTROLS_STYLE / kvantum override would restyle its QML controls
-    caelestia        = "env -u QT_QUICK_CONTROLS_STYLE -u QT_STYLE_OVERRIDE caelestia shell -d",
-    caelestiaRestart = "qs -c caelestia kill; sleep .2; env -u QT_QUICK_CONTROLS_STYLE -u QT_STYLE_OVERRIDE caelestia shell -d",
+    caelestia        = "env -u QT_QUICK_CONTROLS_STYLE -u QT_STYLE_OVERRIDE caelestia shell start -d",
+    caelestiaRestart = HOME .. "/.config/hypr/scripts/caelestia-restart",
 
     touchpadDevice = "syn1b8b:00-06cb:ce7d-touchpad",
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Non-area screenshots, same flow as the caelestia area picker (patches/0003):
+# Non-area screenshots, same flow as the caelestia area picker (patches/0008):
 # save to ~/Pictures/Screenshots + copy to clipboard, notification click opens swappy. No sound.
 #   screenshot.sh now        focused monitor
 #   screenshot.sh in N       focused monitor after N seconds (open a panel/menu meanwhile)
@@ -32,5 +32,5 @@ active)
 esac || { notify-send -u critical "Screenshot failed"; exit 1; }
 
 wl-copy --type image/png <"$FILE"
-action=$(notify-send -a caelestia-cli -i "$FILE" -A edit=Edit "Screenshot taken" "Copied to clipboard. Click to edit")
-[[ $action == edit ]] && exec swappy -f "$FILE"
+action=$(timeout -k 2s 5s notify-send -t 5000 -a caelestia-cli -i "$FILE" -A edit=Edit "Screenshot taken" "Copied to clipboard. Click to edit")
+if [[ $action == edit ]]; then exec swappy -f "$FILE"; fi

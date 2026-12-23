@@ -14,6 +14,40 @@ function M.notify(title, body)
     hl.dispatch(hl.dsp.exec_cmd(string.format("notify-send -e -u low %q %q", title, body or "")))
 end
 
+function M.close_active_window()
+    local window = hl.get_active_window()
+    if window and window.class == "org.telegram.desktop" then
+        require("lua.scratchpad").hide(window)
+        return
+    end
+    local word_class = "Microsoft.Office.WINWORD.EXE.15"
+    if not window or window.class ~= word_class or not window.title:match(" %- Word$") then
+        hl.dispatch(hl.dsp.window.close())
+        return
+    end
+
+    local selector = "address:" .. window.address
+    local pid = window.pid
+    local function send_key(code, state)
+        hl.dispatch(hl.dsp.send_key_state({ window = selector, mods = "", key = "code:" .. code, state = state }))
+    end
+
+    -- Close the document while RDP drive redirection is still active.
+    send_key(37, "down") -- Left Control
+    send_key(133, "up")  -- Left Super
+    send_key(134, "up")  -- Right Super
+    send_key(25, "down") -- W
+    send_key(25, "up")
+    send_key(37, "up")
+
+    hl.timer(function()
+        local current = hl.get_window(selector)
+        if current and current.pid == pid and current.class == word_class and current.title == "Word" then
+            hl.dispatch(hl.dsp.window.close({ window = selector }))
+        end
+    end, { timeout = 900, type = "oneshot" })
+end
+
 -- Usable area of a monitor in logical px: rotation, scale and reserved space (caelestia bar) applied
 function M.work_area(mon)
     local w, h = mon.width / mon.scale, mon.height / mon.scale

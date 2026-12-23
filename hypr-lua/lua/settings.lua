@@ -3,6 +3,9 @@ local v    = require("lua.vars")
 local util = require("lua.util")
 
 hl.config({
+    debug = {
+        disable_logs = false,
+    },
     dwindle = {
         preserve_split        = true,
         smart_resizing        = true,
@@ -33,7 +36,7 @@ hl.config({
     general = {
         resize_on_border = true,
         layout           = "dwindle",
-        allow_tearing    = true,
+        allow_tearing    = false,
     },
     input = {
         kb_layout                   = "us,ru",
@@ -140,6 +143,7 @@ hl.device({ name = v.touchpadDevice, enabled = true })
 -- UserConfigs/UserSettings.conf
 hl.device({ name = "syn1b8b:00-06cb:ce7d-touchpad", sensitivity = 0 })
 hl.device({ name = "logitech-g304-1", sensitivity = -0.75 })
+hl.device({ name = "yichip-wireless-device-mouse", sensitivity = -0.75 })
 
 hl.config({
     input = {

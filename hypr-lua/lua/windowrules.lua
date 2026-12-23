@@ -453,6 +453,8 @@ hl.window_rule({
         class = "^([Cc]lash[- ][Vv]erge)$",
     },
     tag = "+vpnclient",
+    fullscreen_state = "0 0",
+    suppress_event = "maximize fullscreen",
 })
 
 -- Some special override rules
@@ -533,7 +535,7 @@ hl.window_rule({
         title = "^(Add Folder to Workspace)$",
     },
     float = true,
-    size = "(monitor_w*0.7) (monitor_h*0.6)",
+    size = "(monitor_w*0.525) (monitor_h*0.525)",
     center = true,
 })
 
@@ -542,7 +544,7 @@ hl.window_rule({
         title = "^(Save As)$",
     },
     float = true,
-    size = "(monitor_w*0.7) (monitor_h*0.6)",
+    size = "(monitor_w*0.525) (monitor_h*0.525)",
     center = true,
 })
 
@@ -551,7 +553,26 @@ hl.window_rule({
         initial_title = "(Open Files)",
     },
     float = true,
-    size = "(monitor_w*0.7) (monitor_h*0.6)",
+    size = "(monitor_w*0.525) (monitor_h*0.525)",
+})
+
+hl.window_rule({
+    match = { initial_class = "^(libreoffice-writer|libreoffice-startcenter)$" },
+    float = true,
+    center = true,
+    size = "(monitor_w*0.75) (monitor_h*0.85)",
+    fullscreen_state = "0 0",
+    suppress_event = "maximize fullscreen",
+})
+
+hl.window_rule({
+    match = {
+        class = "^soffice$",
+        initial_title = "^Text Import( - .*)?$",
+    },
+    float = true,
+    center = true,
+    size = "(monitor_w*0.8) (monitor_h*0.8)",
 })
 
 hl.window_rule({
@@ -660,14 +681,16 @@ hl.window_rule({
     match = {
         tag = "browser",
     },
-    opacity = "0.99 0.8",
+    opacity = "0.96 0.80 1.0",
+    no_blur = true,
 })
 
 hl.window_rule({
     match = {
         tag = "projects",
     },
-    opacity = "0.9 0.8",
+    opacity = "0.98 0.96 1.0",
+    no_blur = true,
 })
 
 hl.window_rule({
@@ -675,6 +698,15 @@ hl.window_rule({
         tag = "im",
     },
     opacity = "0.94 0.86",
+})
+
+-- Telegram's XWayland send menu reserves transparent space for expanded effects.
+hl.window_rule({
+    match = {
+        class = "^TelegramDesktop$",
+        xwayland = true,
+    },
+    no_blur = true,
 })
 
 hl.window_rule({
@@ -696,6 +728,14 @@ hl.window_rule({
         tag = "terminal",
     },
     opacity = "0.9 0.7",
+})
+
+-- Ghostty already applies opacity to the terminal background.
+hl.window_rule({
+    match = {
+        class = "^(ghostty|com\\.mitchellh\\.ghostty)$",
+    },
+    opacity = "1.0 1.0 1.0",
 })
 
 hl.window_rule({
@@ -946,7 +986,7 @@ hl.window_rule({
     },
     float = true,
     center = true,
-    size = "(monitor_w*0.7) (monitor_h*0.7)",
+    size = "(monitor_w*0.525) (monitor_h*0.525)",
     opacity = "0.8 0.7",
 })
 
@@ -995,11 +1035,7 @@ hl.window_rule({
         tag = "dbeaver",
     },
     no_blur = true,
-    float = true,
     opacity = 1.0,
-    center = true,
-    keep_aspect_ratio = true,
-    size = "(monitor_w*0.5) (monitor_h*0.5)",
 })
 
 -- Named rule for Games (tag)
@@ -1025,6 +1061,12 @@ hl.window_rule({
 })
 
 -- Named rule for Calculators
+hl.window_rule({
+    match = { class = "^dev\\.edfloreshz\\.Calculator$" },
+    float = true,
+    center = true,
+})
+
 hl.window_rule({
     name = "Calculators",
     match = {
@@ -1147,6 +1189,13 @@ hl.window_rule({
 
 -- UserConfigs/WindowRules.conf
 hl.window_rule({ match = { class = "^(virt-manager)$" }, no_shortcuts_inhibit = true })
+
+-- Tile the SDL RDP desktop after Hyprland finishes mapping it.
+hl.on("window.open", function(window)
+    if window and window.floating and window.class == "com.freerdp.client.sdl3" and window.title == "Windows 10 Crop" then
+        hl.dispatch(hl.dsp.window.float({ window = "address:" .. window.address, action = "unset" }))
+    end
+end)
 
 -- LAYER RULES (rofi/swaync/quickshell-overview rules replaced by caelestia's)
 hl.layer_rule({ match = { namespace = "quickshell:overview(-blur)?" }, blur = true, ignore_alpha = 0.5 })

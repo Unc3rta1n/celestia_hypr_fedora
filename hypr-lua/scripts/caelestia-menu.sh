@@ -5,9 +5,9 @@ mode=${1:-}
 action=${2:-list}
 value=${3:-}
 case "$mode:$action" in
-    emoji:list) caelestia emoji ;;
+    emoji:list) caelestia emoji list ;;
     zsh:list) printf '%s\n' Random; find -L "$HOME/.oh-my-zsh/themes" -name '*.zsh-theme' -printf '%f\n' | sed 's/\.zsh-theme$//' | sort ;;
-    animations:list) find -L "$HOME/.config/hypr/animations" -maxdepth 1 -name '*.lua' -printf '%f\n' | sed 's/\.lua$//' | sort -V ;;
+    animations:list) find "$HOME/.config/hypr/animations" -maxdepth 1 -type f -name '*.lua' -printf '%f\n' | sed 's/\.lua$//' | sort -V ;;
     ghostty:list) ghostty +list-themes --plain | sed 's/ (resources)$//; s/ (user)$//' ;;
     emoji:apply) printf '%s' "$value" | wl-copy ;;
     zsh:apply)
@@ -18,9 +18,15 @@ case "$mode:$action" in
         sed -i "s/^ZSH_THEME=.*/ZSH_THEME=\"$value\"/" "$HOME/.zshrc"
         notify-send -e -u low "oh-my-zsh" "Theme: $value (restart terminal)" ;;
     animations:apply)
-        [[ $value =~ ^[a-zA-Z0-9_.-]+$ && -f $HOME/.config/hypr/animations/$value.lua ]] || exit 1
-        command cp -f "$HOME/.config/hypr/animations/$value.lua" "$HOME/.config/hypr/lua/animations.lua"
+        # Accept the menu's exact filenames, including spaces and parentheses.
+        [[ -n $value && $value != */* && $value != *$'\n'* ]] || exit 1
+        preset=$HOME/.config/hypr/animations/$value.lua
+        [[ -f $preset && ! -L $preset ]] || exit 1
+        command cp -f "$preset" "$HOME/.config/hypr/lua/animations.lua"
         hyprctl reload >/dev/null
+        if [[ $(hyprctl -j getoption animations:enabled | jq -r '.bool') == false ]]; then
+            value+=" (анимации отключены)"
+        fi
         notify-send -e -u low Animations "$value" ;;
     ghostty:apply)
         ghostty +list-themes --plain | sed 's/ (resources)$//; s/ (user)$//' | grep -Fxq -- "$value" || exit 1

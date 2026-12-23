@@ -15,13 +15,12 @@ hl.on("hyprland.start", function()
     -- Restore the saved cursor without opening its window; keep one host for launcher IPC.
     hl.exec_cmd('test ! -x "$HOME/cursor-theme-manager/cursor-theme-manager" || "$HOME/cursor-theme-manager/cursor-theme-manager" --daemon')
 
-    -- Finish the PAM-started keyring before the lockscreen tries to unlock it.
+    -- Finish initializing the PAM-started keyring before launching Caelestia.
     -- Keep the shell available even if keyring initialization fails; report the failure.
     local keyring = "gnome-keyring-daemon --start --components=secrets"
         .. " || logger -t hyprland 'GNOME Keyring initialization failed'; "
     -- Shell: bar, notifications, launcher, OSD, session menu, wallpaper
-    -- lock on login like KoolDots did with `exec-once = hyprlock`, now with the caelestia lockscreen
-    hl.exec_cmd(keyring .. v.caelestia .. " && sleep 3 && qs -c caelestia ipc call lock lock")
+    hl.exec_cmd(keyring .. v.caelestia)
     -- Workspace overview (~/.config/quickshell/overview, Shanu-Kumawat/quickshell-overview)
     hl.exec_cmd("qs -c overview")
 

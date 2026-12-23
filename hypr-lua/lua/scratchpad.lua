@@ -51,6 +51,14 @@ local function find_neighbour(w)
     return best and best.address, best_dir
 end
 
+local function set_floating(addr, floating)
+    -- A hidden scratchpad keeps its floating state across repeated shows.
+    local window = hl.get_window(addr)
+    if window and window.floating ~= floating then
+        hl.dispatch(hl.dsp.window.float({ window = addr, action = "toggle" }))
+    end
+end
+
 local function put_back(addr, origin)
     local active = hl.get_active_workspace()
     local here = active and active.id == origin.ws
@@ -61,7 +69,7 @@ local function put_back(addr, origin)
         hl.dispatch(hl.dsp.layout("preselect " .. origin.dir))
     end
     hl.dispatch(hl.dsp.window.move({ window = addr, workspace = origin.ws, follow = false }))
-    hl.dispatch(hl.dsp.window.float({ window = addr, action = origin.floating and "set" or "unset" }))
+    set_floating(addr, origin.floating)
     if origin.floating and origin.at and origin.size then
         hl.dispatch(hl.dsp.window.resize({ window = addr, x = origin.size.x, y = origin.size.y, relative = false }))
         hl.dispatch(hl.dsp.window.move({ window = addr, x = origin.at.x, y = origin.at.y, relative = false }))
@@ -71,7 +79,7 @@ end
 
 local function show(addr)
     hl.dispatch(hl.dsp.focus({ window = addr }))
-    hl.dispatch(hl.dsp.window.float({ window = addr, action = "set" }))
+    set_floating(addr, true)
     local monitor = hl.get_active_monitor()
     if not monitor then return end
     local width, height = util.work_area(monitor)
@@ -79,6 +87,19 @@ local function show(addr)
         window = addr, x = math.floor(width * SCALE), y = math.floor(height * SCALE), relative = false,
     }))
     hl.dispatch(hl.dsp.window.center({ window = addr }))
+end
+
+function M.hide(w)
+    local shown = hl.get_active_special_workspace()
+    _G.scratchpad_origin[CLASS] = nil
+    if w.workspace.name ~= "special:" .. SPECIAL then
+        hl.dispatch(hl.dsp.window.move({
+            window = "address:" .. w.address, workspace = "special:" .. SPECIAL, follow = false,
+        }))
+    end
+    if shown and shown.name == "special:" .. SPECIAL then
+        hl.dispatch(hl.dsp.workspace.toggle_special(SPECIAL))
+    end
 end
 
 function M.toggle()
@@ -92,7 +113,7 @@ function M.toggle()
     local shown = hl.get_active_special_workspace()
     shown = shown and shown.name == "special:" .. SPECIAL
 
-    if not w.workspace.special then
+    if not w.workspace.name:match("^special:") then
         local neighbour, dir = nil, nil
         if not w.floating then neighbour, dir = find_neighbour(w) end
         _G.scratchpad_origin[CLASS] = {

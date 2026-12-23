@@ -33,11 +33,11 @@ end
 local function exec(cmd) return hl.dsp.exec_cmd(cmd) end
 local function M(keys) return mod .. " + " .. keys end
 
--- direct IPC (skips the python `caelestia shell` wrapper)
+-- Direct Quickshell IPC for the local panels.
 local function shell(cmd) return exec("qs -c caelestia ipc call " .. cmd) end
 local function global(name) return hl.dsp.global("caelestia:" .. name) end
 
--- Launcher with prefilled search (patches/0002); plain launcher if the shell isn't patched yet
+-- Launcher with prefilled search (patches/0007 + 0009); plain launcher if the shell isn't patched yet
 local function launcher_with(text)
     local ipc = "qs -c caelestia ipc "
     return exec(string.format(
@@ -71,15 +71,10 @@ section("Tools")
 bind(M("code:28"), launcher_with(">scheme "), "colour scheme switcher (caelestia)") -- T, was wallust ThemeChanger
 bind(M("ALT + code:27"), exec(v.caelestiaRestart), "restart shell (caelestia)")    -- R, was Refresh.sh (waybar/swaync)
 bind(M("ALT + code:26"), shell("quickmenu open emoji"), "emoji menu") -- E, was RofiEmoji
-bind(M("ALT + code:32"), function()                                                 -- O, was ChangeBlur.sh
-    local passes = tonumber(hl.get_config("decoration.blur.passes")) or 2
-    if passes == 2 then
-        hl.config({ decoration = { blur = { size = 2, passes = 1 } } })
-        util.notify("Less Blur")
-    else
-        hl.config({ decoration = { blur = { size = 5, passes = 2 } } })
-        util.notify("Normal Blur")
-    end
+bind(M("ALT + code:32"), function()                                                 -- O
+    local enabled = not hl.get_config("decoration.blur.enabled")
+    hl.config({ decoration = { blur = { enabled = enabled } } })
+    util.notify(enabled and "Blur enabled" or "Blur disabled")
 end, "toggle blur")
 bind(M("code:55"), exec("qs -c caelestia ipc call clipboard open || " .. S .. "/clipboard.sh"), "clipboard manager (caelestia)") -- V (was Super+Alt+V)
 bind(M("CTRL + code:45"), launcher_with(">scheme "), "colour scheme (caelestia; recolours ghostty too)") -- K
@@ -111,7 +106,7 @@ bind(M("ALT + code:56"), global("utilities"), "utilities panel (caelestia)")    
 
 ---------------------------------------------------------------- FEATURES / EXTRAS (UserScripts)
 section("Tools")
-bind("CTRL + ALT + code:25", exec("caelestia wallpaper -r " .. v.wallDIR), "random wallpaper") -- W, was swww WallpaperRandom
+bind("CTRL + ALT + code:25", exec("caelestia wallpaper random " .. v.wallDIR), "random wallpaper") -- W, was swww WallpaperRandom
 bind(M("CTRL + code:32"), hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" }), "toggle active window opacity") -- O
 bind(M("ALT + code:54"), launcher_with(">calc "), "calculator (caelestia)") -- C, was RofiCalc
 -- one switch for all devices, kept in sync (see the script); caelestia shows a single toast
@@ -128,7 +123,7 @@ bind(M("CTRL + F12"), hl.dsp.workspace.move({ monitor = "d" }), "move workspace 
 ---------------------------------------------------------------- SYSTEM
 section("System")
 bind("CTRL + ALT + Delete", hl.dsp.exit(), "exit Hyprland")
-bind(M("code:24"), hl.dsp.window.close(), "close active window")                    -- Q
+bind(M("code:24"), util.close_active_window, "close active window")                 -- Q
 bind(M("SHIFT + code:24"), exec(S .. "/KillActiveProcess.sh"), "Terminate active process") -- Q
 bind("CTRL + ALT + code:46", global("lock"), "lock screen (caelestia)")              -- L, was hyprlock
 bind(M("code:46"), global("lock"), "lock screen (caelestia)")                     -- L, like Win+L
@@ -179,11 +174,11 @@ bind(M("SHIFT + Print"), global("screenshotFreezeClip"), "screenshot area (froze
 bind(M("CTRL + Print"), exec(S .. "/screenshot.sh in 5"), "screenshot in 5s")
 bind(M("CTRL + SHIFT + Print"), exec(S .. "/screenshot.sh in 10"), "screenshot in 10s")
 bind("ALT + Print", exec(S .. "/screenshot.sh active"), "screenshot active window")
--- OCR: caelestia picker (patches/0007) -> scripts/screen-ocr (RapidOCR rus+eng) -> clipboard
+-- OCR: caelestia picker (area capture) -> scripts/screen-ocr (RapidOCR rus+eng) -> clipboard
 bind(M("SHIFT + code:28"), global("ocr"), "OCR area -> clipboard (text)")                          -- T
--- QR: caelestia picker (patches/0030) -> zbarimg -> clipboard; clicking the notification opens a link
+-- QR: caelestia picker (area capture) -> zbarimg -> clipboard; clicking the notification opens a link
 bind(M("ALT + code:24"), global("qr"), "QR code in area -> clipboard")                             -- Q
--- Screen recording via the shell (patches/0008: keeps the bar indicator's timer/pause in sync);
+-- Screen recording via the shell (Recorder: keeps the bar indicator's timer/pause in sync);
 -- same key again stops; saved to ~/Videos/Recordings, path copied (paste = attach file)
 bind(M("SHIFT + code:27"), shell("recorder toggle area"), "record area (again = stop)")         -- R
 bind(M("CTRL + code:27"), shell("recorder toggle monitorSound"), "record monitor + sound (again = stop)") -- R

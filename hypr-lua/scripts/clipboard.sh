@@ -37,12 +37,12 @@ paste() {
         sleep 0.05
     done
     # Images: Ctrl+V everywhere (in a terminal it reaches the app: Claude Code attaches the image).
-    # Text: Ctrl+Shift+V in terminals and VS Code (its terminal pastes with it, and the editor does
-    # too via a keybinding in ~/.config/Code/User/keybindings.json), Ctrl+V elsewhere.
+    # Text: Ctrl+Shift+V in terminals, VS Code, and Zed (their editors are
+    # configured to use it too), Ctrl+V elsewhere.
     local mods=CTRL
     if ! wl-paste -l 2>/dev/null | grep -q '^image/'; then
         case $class in
-        *kitty* | *alacritty* | *foot* | *wezterm* | *ghostty* | *konsole* | *terminal* | *xterm* | *vscode*)
+        *kitty* | *alacritty* | *foot* | *wezterm* | *ghostty* | *konsole* | *terminal* | *xterm* | *vscode* | dev.zed.zed)
             mods="CTRL SHIFT" ;;
         esac
     fi
