@@ -1,0 +1,5 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+# Fedora's current bubblewrap supports user namespaces and rejects setuid use.
+RUN chmod u-s /usr/bin/bwrap

@@ -1,0 +1,6 @@
+# Match only Wolf's host-side virtual devices. The app containers get their
+# own device nodes and their own fake-udev database from Wolf.
+# Run after 70-uaccess.rules and before 73-seat-late.rules applies seat ACLs.
+SUBSYSTEM=="input", ATTR{name}=="Wolf *virtual*", OWNER:="root", MODE:="0600", ENV{ID_SEAT}="seat9", ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="uaccess"
+SUBSYSTEMS=="input", ATTRS{name}=="Wolf *virtual*", OWNER:="root", MODE:="0600", ENV{ID_SEAT}="seat9", ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="uaccess"
+KERNEL=="hidraw*", ATTRS{uevent}=="*HID_NAME=Wolf *virtual*", OWNER:="root", MODE:="0600", ENV{ID_SEAT}="seat9", ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="uaccess"

@@ -1,0 +1,75 @@
+name: wolf-gaming
+
+services:
+  wolf:
+    # Upstream stable image for v2026.12, amd64.
+    image: ghcr.io/games-on-whales/wolf@sha256:b6777c36cdd3f48b86a4846fa802cb5f1be91a064778ee2baf74cb1154e8b1a8
+    # Fedora SELinux otherwise blocks the Docker socket and host device nodes.
+    security_opt:
+      - label=disable
+    environment:
+      NVIDIA_DRIVER_VOLUME_NAME: ${WOLF_NVIDIA_VOLUME:-wolf-gaming-nvidia-620.70.06}
+      WOLF_RENDER_NODE: /dev/dri/renderD129
+      WOLF_ENCODER_NODE: /dev/dri/renderD129
+      WOLF_INTERNAL_IP: 127.0.0.1
+      WOLF_STOP_CONTAINER_ON_EXIT: 'TRUE'
+    ports:
+      - '127.0.0.1:47984:47984/tcp'
+      - '127.0.0.1:47989:47989/tcp'
+      - '127.0.0.1:48010:48010/tcp'
+      - '127.0.0.1:47999:47999/udp'
+      - '127.0.0.1:48100:48100/udp'
+      - '127.0.0.1:48200:48200/udp'
+    volumes:
+      - ${HOME}/.local/share/wolf-gaming/server:/etc/wolf:rw,z
+      - runtime:/run/user/wolf
+      - nvidia:/usr/nvidia:rw
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Wolf resolves newly created virtual event and hidraw nodes here.
+      - /dev:/dev:ro
+      - /run/udev:/run/udev:ro
+    devices:
+      - /dev/dri/card0
+      - /dev/dri/renderD129
+      - /dev/nvidia0
+      - /dev/nvidiactl
+      - /dev/nvidia-modeset
+      - /dev/nvidia-uvm
+      - /dev/nvidia-uvm-tools
+      - /dev/nvidia-caps/nvidia-cap1
+      - /dev/nvidia-caps/nvidia-cap2
+      - /dev/uinput
+      - /dev/uhid
+    device_cgroup_rules:
+      - 'c 13:* rmw'
+    logging:
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  wolf-den:
+    image: ghcr.io/games-on-whales/wolf-den@sha256:768b5d5598586f7672ac95ef26e1e6e68a35ea1c316b670ea983e23fbbadfbc0
+    depends_on:
+      - wolf
+    environment:
+      WOLF_SOCKET_PATH: /run/user/wolf/wolf.sock
+      AllowedHosts: '127.0.0.1;localhost'
+    ports:
+      - '127.0.0.1:8080:8080/tcp'
+    volumes:
+      - runtime:/run/user/wolf:ro
+      - den-data:/app/wolf-den
+      - den-keys:/home/ubuntu/.aspnet
+    restart: "no"
+    logging:
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  runtime:
+  den-data:
+  den-keys:
+  nvidia:
+    external: true
+    name: ${WOLF_NVIDIA_VOLUME:-wolf-gaming-nvidia-620.70.06}

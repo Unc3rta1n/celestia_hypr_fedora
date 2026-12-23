@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+wolf_dir=$(dirname -- "$(readlink -f -- "$0")")
+exec docker compose --project-directory "$wolf_dir" \
+    -f "$wolf_dir/compose.yaml" -f "$wolf_dir/compose.lan.yaml" \
+    up -d --no-recreate --pull never wolf wolf-den

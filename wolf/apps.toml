@@ -1,0 +1,97 @@
+hostname = "Wolf Gaming"
+config_version = 7
+paired_clients = []
+
+[[profiles]]
+id = "moonlight-profile-id"
+
+[[profiles.apps]]
+title = "Test ball"
+start_virtual_compositor = false
+start_audio_server = false
+
+[profiles.apps.runner]
+type = "process"
+run_cmd = "sleep infinity"
+
+[profiles.apps.video]
+source = "videotestsrc pattern=ball flip=true is-live=true ! video/x-raw,framerate={fps}/1"
+
+[profiles.apps.audio]
+source = "audiotestsrc wave=ticks is-live=true"
+
+[[profiles.apps]]
+title = "Desktop (XFCE)"
+start_virtual_compositor = true
+
+[profiles.apps.runner]
+type = "docker"
+name = "WolfGamingDesktop"
+image = "wolf-gaming/xfce:fedora"
+mounts = ["@GAMES@:/games:rw,z"]
+env = ["GOW_REQUIRED_DEVICES=/dev/input/* /dev/dri/* /dev/nvidia*"]
+devices = []
+ports = []
+base_create_json = '''
+{
+  "HostConfig": {
+    "NetworkMode": "wolf-gaming-apps",
+    "CapAdd": ["SYS_ADMIN", "SYS_NICE", "SYS_PTRACE", "NET_RAW", "MKNOD", "NET_ADMIN"],
+    "SecurityOpt": ["seccomp=unconfined", "apparmor=unconfined", "label=disable"],
+    "Privileged": false
+  }
+}
+'''
+
+[[profiles.apps]]
+title = "Steam"
+start_virtual_compositor = true
+
+[profiles.apps.runner]
+type = "docker"
+name = "WolfGamingSteam"
+image = "ghcr.io/games-on-whales/steam:fedora"
+mounts = ["@GAMES@/SteamLibrary:/games/SteamLibrary:rw,z"]
+env = ["RUN_GAMESCOPE=1", "GAMESCOPE_MODE=-b --force-grab-cursor", "GOW_REQUIRED_DEVICES=/dev/input/* /dev/dri/* /dev/nvidia*"]
+devices = []
+ports = []
+base_create_json = '''
+{
+  "HostConfig": {
+    "NetworkMode": "wolf-gaming-apps",
+    "ExtraHosts": ["steamloopback.host:127.0.0.1"],
+    "ShmSize": 536870912,
+    "CapAdd": ["SYS_ADMIN", "SYS_NICE", "SYS_PTRACE", "NET_RAW", "MKNOD", "NET_ADMIN"],
+    "SecurityOpt": ["seccomp=unconfined", "apparmor=unconfined"],
+    "Ulimits": [{"Name": "nofile", "Hard": 10240, "Soft": 10240}],
+    "Privileged": false
+  }
+}
+'''
+
+[[profiles.apps]]
+title = "Lutris (Wine)"
+start_virtual_compositor = true
+
+[profiles.apps.runner]
+type = "docker"
+name = "WolfGamingLutris"
+image = "wolf-gaming/lutris:fedora"
+mounts = ["@GAMES@:/games:rw,z", "@GAMES@/Lutris:/var/lutris:rw,z"]
+env = [
+    "RUN_GAMESCOPE=1",
+    "WOLF_LUTRIS_GAMEPAD_UI_ENABLE=0",
+    "GOW_REQUIRED_DEVICES=/dev/input/event* /dev/dri/* /dev/nvidia* /var/lutris/",
+]
+devices = []
+ports = []
+base_create_json = '''
+{
+  "HostConfig": {
+    "NetworkMode": "wolf-gaming-apps",
+    "CapAdd": ["SYS_ADMIN", "SYS_NICE", "SYS_PTRACE", "NET_RAW", "MKNOD", "NET_ADMIN"],
+    "SecurityOpt": ["seccomp=unconfined", "apparmor=unconfined", "label=disable"],
+    "Privileged": false
+  }
+}
+'''
