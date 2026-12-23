@@ -1,0 +1,12 @@
+[Unit]
+Description=Save the WinApps VM after ten minutes without remote connections
+After=libvirtd.service virtqemud.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/winapps-idle
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
