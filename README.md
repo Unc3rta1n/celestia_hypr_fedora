@@ -159,6 +159,7 @@ The previous 68 incremental patches are grouped by feature. Each file applies on
 | 0011 | SSH manager, clipboard with image previews and delete confirmation, grouped key hints and searchable quick menus. |
 | 0012 | Monday-first dashboard calendar. |
 | 0013 | Super+Shift+A previews window opening, workspace switching and closing using the selected Lua preset’s literal timings, styles and Bézier curves. Hover or use arrows to preview, click or press Enter to apply. |
+| 0014 | Switch all keyboards to the English layout when locking the session. |
 
 Ctrl+U, session lock recovery and recording start time now come from upstream. The new C++ notification
 store replaces the old QML history and popup lifetime logic. The old cover polling timer is gone.

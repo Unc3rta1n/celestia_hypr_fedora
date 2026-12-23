@@ -1,0 +1,26 @@
+diff --git a/modules/lock/Lock.qml b/modules/lock/Lock.qml
+--- a/modules/lock/Lock.qml
++++ b/modules/lock/Lock.qml
+@@ -2,6 +2,7 @@
+ 
+ import QtQuick
+ import Quickshell
++import Quickshell.Io
+ import Quickshell.Wayland
+ import Caelestia.Services
+ import qs.components.misc
+@@ -32,8 +33,14 @@
+         lock: lock
+     }
+ 
++    Process {
++        id: resetKeyboardLayout
++        command: ["hyprctl", "switchxkblayout", "all", "0"]
++    }
++
+     Connections {
+         function onLockRequested(): void {
++            resetKeyboardLayout.running = true;
+             lock.locked = true;
+             Qt.callLater(() => SessionManager.locked = lock.locked);
+         }
